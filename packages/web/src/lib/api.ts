@@ -72,4 +72,10 @@ export const api = {
       pausedGroupIds: string[]
       skippedGroupIds: string[]
     }>,
+  muteAll: (muted: boolean) =>
+    request('POST', '/api/mute-all', { muted }) as Promise<{
+      muted: boolean
+      changedZoneIds: string[]
+      failedZoneIds: string[]
+    }>,
 }

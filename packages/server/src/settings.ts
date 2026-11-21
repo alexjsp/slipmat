@@ -1,11 +1,19 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { type Blocklist, blocklistSchema } from '@slipmat/shared'
+import {
+  type Blocklist,
+  blocklistSchema,
+  type HomeKitMuteZone,
+  homekitMuteZonesSchema,
+} from '@slipmat/shared'
 import { eq } from 'drizzle-orm'
 import type { Db } from './db/index.js'
 import { settings } from './db/schema.js'
 
 /** Reserved webhook token for the system-wide Pause All Music action. */
 const PAUSE_ALL_TOKEN_KEY = 'pause_all_token'
+/** Reserved webhook token for the system-wide Mute All action. */
+const MUTE_ALL_TOKEN_KEY = 'mute_all_token'
+const HOMEKIT_MUTE_ZONES_KEY = 'homekit_mute_zones'
 const BLOCKLIST_KEY = 'blocklist'
 const TIMEZONE_KEY = 'time_zone'
 const SESSION_SECRET_KEY = 'session_secret'
@@ -52,11 +60,50 @@ export class SettingsStore {
    * to keep working, so this is generated once and then persisted.
    */
   pauseAllToken(): string {
-    const existing = this.get(PAUSE_ALL_TOKEN_KEY)
-    if (existing) return existing
+    return this.stableToken(PAUSE_ALL_TOKEN_KEY)
+  }
+
+  regeneratePauseAllToken(): string {
+    return this.newToken(PAUSE_ALL_TOKEN_KEY)
+  }
+
+  /** Same contract as the Pause All token. */
+  muteAllToken(): string {
+    return this.stableToken(MUTE_ALL_TOKEN_KEY)
+  }
+
+  regenerateMuteAllToken(): string {
+    return this.newToken(MUTE_ALL_TOKEN_KEY)
+  }
+
+  private stableToken(key: string): string {
+    return this.get(key) ?? this.newToken(key)
+  }
+
+  private newToken(key: string): string {
     const token = randomBytes(24).toString('base64url')
-    this.set(PAUSE_ALL_TOKEN_KEY, token)
+    this.set(key, token)
     return token
+  }
+
+  /**
+   * Rooms exposed to HomeKit as their own mute switch. Opt-in, so a big house
+   * doesn't get a tile per room it never asked for. A settings row rather than
+   * a table, like sessions: it is a short list and keeps this migration-free.
+   */
+  homekitMuteZones(): HomeKitMuteZone[] {
+    const raw = this.get(HOMEKIT_MUTE_ZONES_KEY)
+    if (!raw) return []
+    try {
+      const parsed = homekitMuteZonesSchema.safeParse(JSON.parse(raw))
+      return parsed.success ? parsed.data : []
+    } catch {
+      return []
+    }
+  }
+
+  setHomekitMuteZones(zones: HomeKitMuteZone[]): void {
+    this.set(HOMEKIT_MUTE_ZONES_KEY, JSON.stringify(zones))
   }
 
   /**
@@ -141,11 +188,5 @@ export class SettingsStore {
 
   setBlocklist(rules: Blocklist): void {
     this.set(BLOCKLIST_KEY, JSON.stringify(rules))
-  }
-
-  regeneratePauseAllToken(): string {
-    const token = randomBytes(24).toString('base64url')
-    this.set(PAUSE_ALL_TOKEN_KEY, token)
-    return token
   }
 }

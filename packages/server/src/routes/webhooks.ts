@@ -1,7 +1,8 @@
-import { blocklistSchema } from '@slipmat/shared'
+import { blocklistSchema, muteAllRequestSchema } from '@slipmat/shared'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { ActivationEngine } from '../presets/activate.js'
+import { isEverythingMuted, muteAll } from '../presets/mute-all.js'
 import { pauseAllMusic } from '../presets/pause-all.js'
 import type { PresetRepository } from '../presets/repository.js'
 import { isValidTimeZone, type SettingsStore } from '../settings.js'
@@ -40,6 +41,18 @@ export async function registerWebhookRoutes(app: FastifyInstance, deps: WebhookR
         engine: deps.engine,
         logger: log,
       })
+    }
+
+    if (token === deps.settings.muteAllToken()) {
+      // Reuses the preset verbs so one URL shape covers everything:
+      // activate (the default) mutes, stop unmutes, toggle flips.
+      const muted =
+        action === 'stop'
+          ? false
+          : action === 'toggle'
+            ? !isEverythingMuted(deps.store.current)
+            : true
+      return muteAll({ driver: deps.driver, store: deps.store, logger: log }, muted)
     }
 
     const preset = deps.repo.findByWebhookToken(token)
@@ -104,6 +117,17 @@ export async function registerWebhookRoutes(app: FastifyInstance, deps: WebhookR
 
   app.post('/api/pause-all/regenerate-token', async () => ({
     token: deps.settings.regeneratePauseAllToken(),
+  }))
+
+  app.post('/api/mute-all', async (request) => {
+    const body = muteAllRequestSchema.parse(request.body)
+    return muteAll({ driver: deps.driver, store: deps.store, logger: request.log }, body.muted)
+  })
+
+  app.get('/api/mute-all/token', async () => ({ token: deps.settings.muteAllToken() }))
+
+  app.post('/api/mute-all/regenerate-token', async () => ({
+    token: deps.settings.regenerateMuteAllToken(),
   }))
 
   /**

@@ -3,8 +3,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
 import fastifyWebsocket from '@fastify/websocket'
+import type { HomeKitMuteZone } from '@slipmat/shared'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
-import { ZodError } from 'zod'
+import { ZodError, z } from 'zod'
 import { registerAuth } from './auth.js'
 import type { Config } from './config.js'
 import { openDatabase } from './db/index.js'
@@ -131,6 +132,7 @@ export async function buildServer({
         engine,
         driver,
         store,
+        settings,
         pincode: config.homekit.pin ?? settings.homekitPin(),
       })
       app.addHook('onClose', async () => homekit?.stop())
@@ -170,7 +172,34 @@ export async function buildServer({
     running: !!homekit,
     pincode: homekit?.pincode ?? null,
     setupUri: homekit?.setupUri() ?? null,
+    muteZones: settings.homekitMuteZones(),
   }))
+
+  /**
+   * Which rooms get a HomeKit mute switch. Names come from the live state, not
+   * the client, and are kept for rooms that are offline right now so their
+   * switches keep a sensible name.
+   */
+  app.put('/api/homekit/mute-zones', async (request, reply) => {
+    const body = z.object({ zoneIds: z.array(z.string().min(1)) }).parse(request.body)
+    const previous = new Map(settings.homekitMuteZones().map((zone) => [zone.zoneId, zone]))
+    const live = new Map(store.current.zones.map((zone) => [zone.id, zone]))
+
+    const next: HomeKitMuteZone[] = []
+    for (const zoneId of new Set(body.zoneIds)) {
+      const zoneName = live.get(zoneId)?.name ?? previous.get(zoneId)?.zoneName
+      if (!zoneName) {
+        return reply
+          .status(400)
+          .send({ error: 'unknown_zone', message: `No room with id ${zoneId}` })
+      }
+      next.push({ zoneId, zoneName })
+    }
+
+    settings.setHomekitMuteZones(next)
+    homekit?.sync()
+    return { muteZones: next }
+  })
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) {

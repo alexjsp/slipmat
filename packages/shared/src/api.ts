@@ -20,6 +20,26 @@ export const pauseAllResponseSchema = z.object({
 })
 export type PauseAllResponse = z.infer<typeof pauseAllResponseSchema>
 
+export const muteAllRequestSchema = z.object({ muted: z.boolean() })
+
+export const muteAllResponseSchema = z.object({
+  muted: z.boolean(),
+  /** Zones now in the requested state. */
+  changedZoneIds: z.array(z.string()),
+  /** Unreachable, or the speaker rejected the command. */
+  failedZoneIds: z.array(z.string()),
+})
+export type MuteAllResponse = z.infer<typeof muteAllResponseSchema>
+
+/** A room exposed to HomeKit as its own mute switch. */
+export const homekitMuteZoneSchema = z.object({
+  zoneId: z.string().min(1),
+  /** Captured so the switch keeps its name while the zone is offline. */
+  zoneName: z.string().min(1),
+})
+export type HomeKitMuteZone = z.infer<typeof homekitMuteZoneSchema>
+export const homekitMuteZonesSchema = z.array(homekitMuteZoneSchema)
+
 export const loginRequestSchema = z.object({ password: z.string().min(1) })
 
 export const apiErrorSchema = z.object({

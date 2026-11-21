@@ -1,3 +1,4 @@
+import type { Zone } from '@slipmat/shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy } from 'lucide-react'
 import { useState } from 'react'
@@ -5,14 +6,20 @@ import { BlocklistEditor } from '@/components/blocklist-editor'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { getJson, putJson } from '@/lib/api'
-import { useHomeKit } from '@/lib/use-homekit'
+import { type HomeKitInfo, useHomeKit } from '@/lib/use-homekit'
 
-export function SettingsPage() {
+export function SettingsPage({ zones }: { zones: Zone[] }) {
   const homekit = useHomeKit()
   const pauseAll = useQuery({
     queryKey: ['pause-all-token'],
     queryFn: () => getJson<{ token: string }>('/api/pause-all/token'),
+  })
+  const muteAll = useQuery({
+    queryKey: ['mute-all-token'],
+    queryFn: () => getJson<{ token: string }>('/api/mute-all/token'),
   })
 
   return (
@@ -30,7 +37,7 @@ export function SettingsPage() {
         ) : !homekit.data?.enabled ? (
           <p className="text-muted-foreground text-sm">
             Off. Set <code className="font-mono">SLIPMAT_HOMEKIT=1</code> and restart to expose your
-            presets as HomeKit switches, plus a Pause All Music switch.
+            presets as HomeKit switches, plus Pause All Music and Mute All switches.
           </p>
         ) : !homekit.data.running ? (
           <p className="text-destructive text-sm">
@@ -51,6 +58,8 @@ export function SettingsPage() {
         )}
       </Card>
 
+      {homekit.data?.running && <MuteSwitchesCard zones={zones} homekit={homekit.data} />}
+
       <Card className="gap-3 p-4">
         <h3 className="font-medium text-sm">Pause All Music webhook</h3>
         <p className="text-muted-foreground text-sm">
@@ -60,7 +69,73 @@ export function SettingsPage() {
           <CopyableUrl value={`${window.location.origin}/api/webhooks/${pauseAll.data.token}`} />
         )}
       </Card>
+
+      <Card className="gap-3 p-4">
+        <h3 className="font-medium text-sm">Mute All webhook</h3>
+        <p className="text-muted-foreground text-sm">
+          Mutes every room, TV included. Add <code className="font-mono">?action=stop</code> to
+          unmute them all, or <code className="font-mono">?action=toggle</code> to flip. GET or POST
+          works.
+        </p>
+        {muteAll.data && (
+          <CopyableUrl value={`${window.location.origin}/api/webhooks/${muteAll.data.token}`} />
+        )}
+      </Card>
     </div>
+  )
+}
+
+/**
+ * Which rooms get their own HomeKit mute switch. Opt-in, so the Home app only
+ * gains the tiles someone asked for; a scene can then mute several at once.
+ */
+function MuteSwitchesCard({ zones, homekit }: { zones: Zone[]; homekit: HomeKitInfo }) {
+  const client = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+  const selected = new Set(homekit.muteZones.map((zone) => zone.zoneId))
+
+  // Rooms that are switched on but not in the household right now still need
+  // listing, or there'd be no way to turn their switch off.
+  const offline = homekit.muteZones.filter((saved) => !zones.some((z) => z.id === saved.zoneId))
+  const rows = [
+    ...zones.map((zone) => ({ id: zone.id, name: zone.name })),
+    ...offline.map((zone) => ({ id: zone.zoneId, name: `${zone.zoneName} (offline)` })),
+  ]
+
+  const toggle = async (zoneId: string, on: boolean) => {
+    setError(null)
+    const next = new Set(selected)
+    if (on) next.add(zoneId)
+    else next.delete(zoneId)
+    try {
+      await putJson('/api/homekit/mute-zones', { zoneIds: [...next] })
+      await client.invalidateQueries({ queryKey: ['homekit'] })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change the mute switches')
+    }
+  }
+
+  return (
+    <Card className="gap-3 p-4">
+      <h3 className="font-medium text-sm">HomeKit mute switches</h3>
+      <p className="text-muted-foreground text-sm">
+        Each room you turn on here gets a “Mute” switch in the Home app. A Mute All switch is always
+        there.
+      </p>
+      <div className="flex flex-col gap-2">
+        {rows.map((row) => (
+          <div key={row.id} className="flex items-center justify-between gap-4">
+            <Label htmlFor={`mute-${row.id}`}>{row.name}</Label>
+            <Switch
+              id={`mute-${row.id}`}
+              checked={selected.has(row.id)}
+              onCheckedChange={(on) => void toggle(row.id, on)}
+            />
+          </div>
+        ))}
+      </div>
+      {error && <p className="text-destructive text-sm">{error}</p>}
+    </Card>
   )
 }
 

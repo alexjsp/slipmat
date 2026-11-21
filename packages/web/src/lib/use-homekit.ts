@@ -6,6 +6,8 @@ export type HomeKitInfo = {
   running: boolean
   pincode: string | null
   setupUri: string | null
+  /** Rooms that get their own mute switch. */
+  muteZones: { zoneId: string; zoneName: string }[]
 }
 
 /**

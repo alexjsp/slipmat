@@ -2,6 +2,7 @@ import { CalendarClock, ListMusic, Settings, Speaker, WifiOff } from 'lucide-rea
 import { useCallback, useEffect, useState } from 'react'
 import { Link, Route, Switch, useLocation } from 'wouter'
 import { ErrorBoundary } from '@/components/error-boundary'
+import { MuteAllButton } from '@/components/mute-all-button'
 import { PauseAllButton } from '@/components/pause-all-button'
 import { useSystemState } from '@/lib/system-state'
 import { cn } from '@/lib/utils'
@@ -33,6 +34,10 @@ export function App() {
         group.playbackKind !== 'line-in',
     ) ?? false
 
+  // Mirrors the server's rule: offline rooms don't count either way.
+  const reachableZones = state?.zones.filter((zone) => !zone.unreachable) ?? []
+  const allMuted = reachableZones.length > 0 && reachableZones.every((zone) => zone.muted)
+
   useEffect(() => {
     if (!error) return
     const timer = setTimeout(() => setError(null), 6000)
@@ -58,7 +63,7 @@ export function App() {
           <img src="/slipmat.svg" alt="" className="size-6 shrink-0" />
           Slipmat
         </h1>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1">
           {/* Working is the normal case and needs no announcing; only a problem
               is worth the user's attention. */}
           {showDisconnected && (
@@ -67,6 +72,11 @@ export function App() {
               Reconnecting…
             </span>
           )}
+          <MuteAllButton
+            allMuted={allMuted}
+            disabled={reachableZones.length === 0}
+            onError={onError}
+          />
           <PauseAllButton
             disabled={!anythingPlaying}
             onDone={(skipped) =>
@@ -118,7 +128,7 @@ export function App() {
                 <SchedulesPage onError={onError} />
               </Route>
               <Route path="/settings">
-                <SettingsPage />
+                <SettingsPage zones={state.zones} />
               </Route>
               <Route>
                 <NowPlayingPage state={state} onError={onError} />

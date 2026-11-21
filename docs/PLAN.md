@@ -184,13 +184,15 @@ Embedded `@homebridge/hap-nodejs`, **no Homebridge required**. Gated behind `SLI
 
 When enabled: one `Switch` per preset with `homekit: true` (on → activate, off → stop, state → the active-state computation), plus a **Pause All Music** switch. That one is momentary — it reports OFF and auto-resets ~1s after being flipped on, since "is all music paused" isn't a meaningful persistent state. Pairing code + QR in Settings; HAP state in `/data/hap`.
 
+Mute switches: a **Mute All** switch (stateful — on iff every reachable zone is muted; on mutes every zone, TV included; off unmutes every zone rather than restoring a previous state), plus an opt-in `Switch` per room ("Kitchen Mute", on = muted), chosen in Settings and stored in the `homekit_mute_zones` setting. A room's accessory UUID is derived from its zone id; while the room is offline its switch stays and reports No Response rather than being removed, so automations using it don't break. Muting several rooms at once is a Home app scene over these switches, not a Slipmat concept.
+
 ### API (`server/routes/`)
 - `GET /api/system` snapshot; `GET /api/events` WebSocket diffs.
 - `POST /api/zones/:id/{play,pause,next,previous,seek,volume,mute}`; `POST /api/groups/{join,leave}`.
 - `GET/POST/PATCH/DELETE /api/presets`; `POST /api/presets/:id/{activate,stop,restart}`; `GET /api/presets/export`.
 - `GET /api/sources/browse?path=` (favourites / playlists / library); `POST /api/sources/resolve` — paste a URL, preview the track list before saving.
-- `POST /api/pause-all`.
-- `GET|POST /api/webhooks/:token` — per-preset tokens plus a reserved pause-all token; regenerable; GET supported so Shortcuts / Stream Deck / Node-RED can fire them. Not session-gated. Responds immediately; activation runs async.
+- `POST /api/pause-all`; `POST /api/mute-all` `{ muted }`; `PUT /api/homekit/mute-zones` `{ zoneIds }`.
+- `GET|POST /api/webhooks/:token` — per-preset tokens plus reserved pause-all and mute-all tokens (mute-all: default action mutes, `stop` unmutes, `toggle` flips); regenerable; GET supported so Shortcuts / Stream Deck / Node-RED can fire them. Not session-gated. Responds immediately; activation runs async.
 - `GET /api/art?…` — proxies speaker `:1400/getaa` artwork so it works off-LAN behind Tailscale or a reverse proxy.
 
 ### Auth — optional, off by default
@@ -211,7 +213,7 @@ Startup logs once, at `warn`, when auth is off — a reminder, not a nag.
 ## UI (shadcn, mobile-first, dark mode)
 Transport only — starting *content* always goes through a preset.
 
-- `/` **Now Playing** — a card per group: artwork, transport, seek, per-zone volume sliders, drag-to-group / ungroup. Pause All Music in the header.
+- `/` **Now Playing** — a card per group: artwork, transport, seek, per-zone volume sliders, drag-to-group / ungroup. Mute All and Pause All Music in the header.
 - `/presets` — grid of large activate buttons showing live active state; editor sheet with name, icon/colour, zone picker with per-zone volumes, source list (browse *or* paste URL) showing resolved track counts, repeat-all / dedupe / `pauseOthers` / crossfade toggles, HomeKit toggle, copyable webhook URL.
 - `/settings` — password, HomeKit pairing, discovery seed IP, utility zone, cache controls, logs.
 

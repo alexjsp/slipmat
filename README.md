@@ -27,6 +27,7 @@ switch that also shows whether it's playing.
 - Every room on one screen, with artwork, transport controls and volume.
 - Group and ungroup rooms, and set each speaker's volume within a group.
 - **Pause all** stops the music everywhere and leaves TV audio alone.
+- **Mute all** silences every room, TV included, and unmutes them all again.
 - Works as well on a phone as on a desktop.
 
 ## Presets
@@ -50,9 +51,9 @@ switch that also shows whether it's playing.
 - **Paste a link** to a Spotify or Apple Music playlist, album, artist or track.
 - **Schedules** start or stop presets at set times, with sleep timers, and can pause music when the
   TV comes on.
-- **Webhooks** for every preset and for Pause All, using GET or POST.
+- **Webhooks** for every preset, Pause All and Mute All, using GET or POST.
 - **HomeKit**: an optional built-in bridge, with no Homebridge needed, that shows presets as
-  switches in the Home app.
+  switches in the Home app, plus a Mute All switch and an optional mute switch for each room.
 - **Blocked music**: tracks, artists or albums that should never play, whichever preset queued
   them.
 
