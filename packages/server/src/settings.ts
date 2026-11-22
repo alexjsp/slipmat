@@ -2,8 +2,8 @@ import { randomBytes, randomInt } from 'node:crypto'
 import {
   type Blocklist,
   blocklistSchema,
-  type HomeKitMuteZone,
-  homekitMuteZonesSchema,
+  type HomeKitZone,
+  homekitZonesSchema,
 } from '@slipmat/shared'
 import { eq } from 'drizzle-orm'
 import type { Db } from './db/index.js'
@@ -91,19 +91,23 @@ export class SettingsStore {
    * doesn't get a tile per room it never asked for. A settings row rather than
    * a table, like sessions: it is a short list and keeps this migration-free.
    */
-  homekitMuteZones(): HomeKitMuteZone[] {
-    const raw = this.get(HOMEKIT_MUTE_ZONES_KEY)
+  homekitMuteZones(): HomeKitZone[] {
+    return this.zoneList(HOMEKIT_MUTE_ZONES_KEY)
+  }
+
+  setHomekitMuteZones(zones: HomeKitZone[]): void {
+    this.set(HOMEKIT_MUTE_ZONES_KEY, JSON.stringify(zones))
+  }
+
+  private zoneList(key: string): HomeKitZone[] {
+    const raw = this.get(key)
     if (!raw) return []
     try {
-      const parsed = homekitMuteZonesSchema.safeParse(JSON.parse(raw))
+      const parsed = homekitZonesSchema.safeParse(JSON.parse(raw))
       return parsed.success ? parsed.data : []
     } catch {
       return []
     }
-  }
-
-  setHomekitMuteZones(zones: HomeKitMuteZone[]): void {
-    this.set(HOMEKIT_MUTE_ZONES_KEY, JSON.stringify(zones))
   }
 
   /**

@@ -3,9 +3,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
 import fastifyWebsocket from '@fastify/websocket'
-import type { HomeKitMuteZone } from '@slipmat/shared'
+import { type HomeKitZone, homekitZoneSelectionRequestSchema } from '@slipmat/shared'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
-import { ZodError, z } from 'zod'
+import { ZodError } from 'zod'
 import { registerAuth } from './auth.js'
 import type { Config } from './config.js'
 import { openDatabase } from './db/index.js'
@@ -207,29 +207,38 @@ export async function buildServer({
   }))
 
   /**
-   * Which rooms get a HomeKit mute switch. Names come from the live state, not
-   * the client, and are kept for rooms that are offline right now so their
-   * switches keep a sensible name.
+   * Turns the rooms picked in Settings into a stored list. Names come from the
+   * live state, not the client, and are kept for rooms that are offline right
+   * now so their accessories keep a sensible name. Undefined means a room id
+   * nobody has ever seen.
    */
-  app.put('/api/homekit/mute-zones', async (request, reply) => {
-    const body = z.object({ zoneIds: z.array(z.string().min(1)) }).parse(request.body)
-    const previous = new Map(settings.homekitMuteZones().map((zone) => [zone.zoneId, zone]))
+  const resolveHomekitZones = (
+    zoneIds: string[],
+    previous: HomeKitZone[],
+  ): { zones: HomeKitZone[] } | { unknownZoneId: string } => {
+    const saved = new Map(previous.map((zone) => [zone.zoneId, zone]))
     const live = new Map(store.current.zones.map((zone) => [zone.id, zone]))
-
-    const next: HomeKitMuteZone[] = []
-    for (const zoneId of new Set(body.zoneIds)) {
-      const zoneName = live.get(zoneId)?.name ?? previous.get(zoneId)?.zoneName
-      if (!zoneName) {
-        return reply
-          .status(400)
-          .send({ error: 'unknown_zone', message: `No room with id ${zoneId}` })
-      }
-      next.push({ zoneId, zoneName })
+    const zones: HomeKitZone[] = []
+    for (const zoneId of new Set(zoneIds)) {
+      const zoneName = live.get(zoneId)?.name ?? saved.get(zoneId)?.zoneName
+      if (!zoneName) return { unknownZoneId: zoneId }
+      zones.push({ zoneId, zoneName })
     }
+    return { zones }
+  }
 
-    settings.setHomekitMuteZones(next)
+  /** Which rooms get a HomeKit mute switch. */
+  app.put('/api/homekit/mute-zones', async (request, reply) => {
+    const body = homekitZoneSelectionRequestSchema.parse(request.body)
+    const result = resolveHomekitZones(body.zoneIds, settings.homekitMuteZones())
+    if ('unknownZoneId' in result) {
+      return reply
+        .status(400)
+        .send({ error: 'unknown_zone', message: `No room with id ${result.unknownZoneId}` })
+    }
+    settings.setHomekitMuteZones(result.zones)
     homekit?.sync()
-    return { muteZones: next }
+    return { muteZones: result.zones }
   })
 
   app.get('/api/mqtt', async () => ({

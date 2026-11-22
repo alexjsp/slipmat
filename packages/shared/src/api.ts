@@ -31,14 +31,19 @@ export const muteAllResponseSchema = z.object({
 })
 export type MuteAllResponse = z.infer<typeof muteAllResponseSchema>
 
-/** A room exposed to HomeKit as its own mute switch. */
-export const homekitMuteZoneSchema = z.object({
+/** A room exposed to HomeKit as its own accessory: a mute switch or a volume dimmer. */
+export const homekitZoneSchema = z.object({
   zoneId: z.string().min(1),
-  /** Captured so the switch keeps its name while the zone is offline. */
+  /** Captured so the accessory keeps its name while the zone is offline. */
   zoneName: z.string().min(1),
 })
-export type HomeKitMuteZone = z.infer<typeof homekitMuteZoneSchema>
-export const homekitMuteZonesSchema = z.array(homekitMuteZoneSchema)
+export type HomeKitZone = z.infer<typeof homekitZoneSchema>
+export const homekitZonesSchema = z.array(homekitZoneSchema)
+
+/** Body of `PUT /api/homekit/mute-zones` and `PUT /api/homekit/volume-zones`. */
+export const homekitZoneSelectionRequestSchema = z.object({
+  zoneIds: z.array(z.string().min(1)),
+})
 
 export const loginRequestSchema = z.object({ password: z.string().min(1) })
 
