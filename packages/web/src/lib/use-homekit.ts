@@ -1,3 +1,4 @@
+import type { HomeKitZone } from '@slipmat/shared'
 import { useQuery } from '@tanstack/react-query'
 import { getJson } from '@/lib/api'
 
@@ -7,7 +8,9 @@ export type HomeKitInfo = {
   pincode: string | null
   setupUri: string | null
   /** Rooms that get their own mute switch. */
-  muteZones: { zoneId: string; zoneName: string }[]
+  muteZones: HomeKitZone[]
+  /** Rooms that get a volume dimmer. */
+  volumeZones: HomeKitZone[]
 }
 
 /**

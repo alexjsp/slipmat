@@ -1,7 +1,7 @@
-import type { Zone } from '@slipmat/shared'
+import type { HomeKitZone, Zone } from '@slipmat/shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { BlocklistEditor } from '@/components/blocklist-editor'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -58,7 +58,12 @@ export function SettingsPage({ zones }: { zones: Zone[] }) {
         )}
       </Card>
 
-      {homekit.data?.running && <MuteSwitchesCard zones={zones} homekit={homekit.data} />}
+      {homekit.data?.running && (
+        <>
+          <MuteSwitchesCard zones={zones} homekit={homekit.data} />
+          <VolumeDimmersCard zones={zones} homekit={homekit.data} />
+        </>
+      )}
 
       <HomeAssistantCard />
 
@@ -128,13 +133,63 @@ function HomeAssistantCard() {
  * gains the tiles someone asked for; a scene can then mute several at once.
  */
 function MuteSwitchesCard({ zones, homekit }: { zones: Zone[]; homekit: HomeKitInfo }) {
+  return (
+    <HomeKitRoomsCard
+      title="HomeKit mute switches"
+      endpoint="/api/homekit/mute-zones"
+      idPrefix="mute"
+      zones={zones}
+      saved={homekit.muteZones}
+    >
+      Each room you turn on here gets a “Mute” switch in the Home app. A Mute All switch is always
+      there.
+    </HomeKitRoomsCard>
+  )
+}
+
+/**
+ * Which rooms get a HomeKit volume dimmer, so an automation can set a room to
+ * a level. Opt-in for the same reason as the mute switches.
+ */
+function VolumeDimmersCard({ zones, homekit }: { zones: Zone[]; homekit: HomeKitInfo }) {
+  return (
+    <HomeKitRoomsCard
+      title="HomeKit volume dimmers"
+      endpoint="/api/homekit/volume-zones"
+      idPrefix="volume"
+      zones={zones}
+      saved={homekit.volumeZones}
+    >
+      Each room you turn on here gets a “Volume” light in the Home app. Its brightness is the room’s
+      volume and turning it off mutes the room, so a scene can set a room to a level.
+    </HomeKitRoomsCard>
+  )
+}
+
+/** A switch per room, saved to `endpoint` as the list of rooms turned on. */
+function HomeKitRoomsCard({
+  title,
+  children,
+  endpoint,
+  idPrefix,
+  zones,
+  saved,
+}: {
+  title: string
+  /** What turning a room on gives you. */
+  children: ReactNode
+  endpoint: string
+  idPrefix: string
+  zones: Zone[]
+  saved: HomeKitZone[]
+}) {
   const client = useQueryClient()
   const [error, setError] = useState<string | null>(null)
-  const selected = new Set(homekit.muteZones.map((zone) => zone.zoneId))
+  const selected = new Set(saved.map((zone) => zone.zoneId))
 
   // Rooms that are switched on but not in the household right now still need
-  // listing, or there'd be no way to turn their switch off.
-  const offline = homekit.muteZones.filter((saved) => !zones.some((z) => z.id === saved.zoneId))
+  // listing, or there'd be no way to turn their accessory off.
+  const offline = saved.filter((zone) => !zones.some((z) => z.id === zone.zoneId))
   const rows = [
     ...zones.map((zone) => ({ id: zone.id, name: zone.name })),
     ...offline.map((zone) => ({ id: zone.zoneId, name: `${zone.zoneName} (offline)` })),
@@ -146,26 +201,23 @@ function MuteSwitchesCard({ zones, homekit }: { zones: Zone[]; homekit: HomeKitI
     if (on) next.add(zoneId)
     else next.delete(zoneId)
     try {
-      await putJson('/api/homekit/mute-zones', { zoneIds: [...next] })
+      await putJson(endpoint, { zoneIds: [...next] })
       await client.invalidateQueries({ queryKey: ['homekit'] })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not change the mute switches')
+      setError(err instanceof Error ? err.message : 'Could not save the change')
     }
   }
 
   return (
     <Card className="gap-3 p-4">
-      <h3 className="font-medium text-sm">HomeKit mute switches</h3>
-      <p className="text-muted-foreground text-sm">
-        Each room you turn on here gets a “Mute” switch in the Home app. A Mute All switch is always
-        there.
-      </p>
+      <h3 className="font-medium text-sm">{title}</h3>
+      <p className="text-muted-foreground text-sm">{children}</p>
       <div className="flex flex-col gap-2">
         {rows.map((row) => (
           <div key={row.id} className="flex items-center justify-between gap-4">
-            <Label htmlFor={`mute-${row.id}`}>{row.name}</Label>
+            <Label htmlFor={`${idPrefix}-${row.id}`}>{row.name}</Label>
             <Switch
-              id={`mute-${row.id}`}
+              id={`${idPrefix}-${row.id}`}
               checked={selected.has(row.id)}
               onCheckedChange={(on) => void toggle(row.id, on)}
             />
