@@ -60,6 +60,8 @@ export function SettingsPage({ zones }: { zones: Zone[] }) {
 
       {homekit.data?.running && <MuteSwitchesCard zones={zones} homekit={homekit.data} />}
 
+      <HomeAssistantCard />
+
       <Card className="gap-3 p-4">
         <h3 className="font-medium text-sm">Pause All Music webhook</h3>
         <p className="text-muted-foreground text-sm">
@@ -82,6 +84,42 @@ export function SettingsPage({ zones }: { zones: Zone[] }) {
         )}
       </Card>
     </div>
+  )
+}
+
+type MqttInfo = { enabled: boolean; connected: boolean; broker: string | null }
+
+/** MQTT is opt-in and configured by environment, so this only reports on it. */
+function HomeAssistantCard() {
+  const mqtt = useQuery({
+    queryKey: ['mqtt'],
+    queryFn: () => getJson<MqttInfo>('/api/mqtt'),
+    // The broker can come and go while the page is open.
+    refetchInterval: 10_000,
+  })
+
+  return (
+    <Card className="gap-3 p-4">
+      <h3 className="font-medium text-sm">Home Assistant</h3>
+      {mqtt.isPending ? (
+        <p className="text-muted-foreground text-sm">Loading…</p>
+      ) : !mqtt.data?.enabled ? (
+        <p className="text-muted-foreground text-sm">
+          Off. Set <code className="font-mono">SLIPMAT_MQTT_URL</code> and restart to publish
+          presets, Pause All, Mute All and each room's mute to Home Assistant over MQTT.
+        </p>
+      ) : mqtt.data.connected ? (
+        <p className="text-muted-foreground text-sm">
+          Connected to <span className="font-mono">{mqtt.data.broker}</span>. Slipmat appears in
+          Home Assistant as a device under the MQTT integration.
+        </p>
+      ) : (
+        <p className="text-destructive text-sm">
+          Can't reach <span className="font-mono">{mqtt.data.broker}</span> — retrying in the
+          background. Check the logs.
+        </p>
+      )}
+    </Card>
   )
 }
 
