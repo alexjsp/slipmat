@@ -40,4 +40,53 @@ describe('loadConfig', () => {
     // port, and z.coerce would have accepted it before the min check.
     expect(loadConfig({ SLIPMAT_PORT: '' }).port).toBe(5544)
   })
+
+  describe('mqtt', () => {
+    it('stays off unless a broker URL is set', () => {
+      expect(loadConfig({}).mqtt).toBeUndefined()
+      expect(loadConfig({ SLIPMAT_MQTT_URL: '' }).mqtt).toBeUndefined()
+    })
+
+    it('defaults the topics for Home Assistant', () => {
+      expect(loadConfig({ SLIPMAT_MQTT_URL: 'mqtt://broker:1883' }).mqtt).toEqual({
+        url: 'mqtt://broker:1883',
+        username: undefined,
+        password: undefined,
+        discoveryPrefix: 'homeassistant',
+        baseTopic: 'slipmat',
+      })
+    })
+
+    it('takes credentials out of the URL, so it can be logged', () => {
+      const mqtt = loadConfig({ SLIPMAT_MQTT_URL: 'mqtts://ha%40home:p%2Fss@broker:8883' }).mqtt
+      expect(mqtt?.url).toBe('mqtts://broker:8883')
+      expect(mqtt?.username).toBe('ha@home')
+      expect(mqtt?.password).toBe('p/ss')
+    })
+
+    it('prefers separately given credentials over embedded ones', () => {
+      const mqtt = loadConfig({
+        SLIPMAT_MQTT_URL: 'mqtt://old:creds@broker',
+        SLIPMAT_MQTT_USERNAME: 'slipmat',
+        SLIPMAT_MQTT_PASSWORD: 'secret',
+      }).mqtt
+      expect(mqtt?.username).toBe('slipmat')
+      expect(mqtt?.password).toBe('secret')
+    })
+
+    it('rejects anything that is not an MQTT URL', () => {
+      expect(() => loadConfig({ SLIPMAT_MQTT_URL: 'http://broker' })).toThrow(/mqtt:\/\//)
+      expect(() => loadConfig({ SLIPMAT_MQTT_URL: 'broker:1883' })).toThrow()
+    })
+
+    it('rejects topics with wildcards or empty levels', () => {
+      const url = { SLIPMAT_MQTT_URL: 'mqtt://broker' }
+      expect(() => loadConfig({ ...url, SLIPMAT_MQTT_BASE_TOPIC: 'slip/#' })).toThrow()
+      expect(() => loadConfig({ ...url, SLIPMAT_MQTT_BASE_TOPIC: '/slipmat' })).toThrow()
+      expect(() => loadConfig({ ...url, SLIPMAT_MQTT_DISCOVERY_PREFIX: 'ha//x' })).toThrow()
+      expect(loadConfig({ ...url, SLIPMAT_MQTT_BASE_TOPIC: 'home/slipmat' }).mqtt?.baseTopic).toBe(
+        'home/slipmat',
+      )
+    })
+  })
 })

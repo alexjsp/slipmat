@@ -6,6 +6,27 @@ const boolish = z
   .optional()
   .transform((v) => v === '1' || v?.toLowerCase() === 'true')
 
+function isMqttUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'mqtt:' || url.protocol === 'mqtts:') && url.hostname !== ''
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A topic we publish under. Wildcards would turn our own subscriptions into
+ * someone else's, and a stray slash at either end makes an empty level that
+ * Home Assistant's discovery parser won't match.
+ */
+const mqttTopic = z
+  .string()
+  .regex(
+    /^[^/#+]+(\/[^/#+]+)*$/,
+    'Expected a topic like slipmat, without wildcards or empty levels',
+  )
+
 const envSchema = z.object({
   SLIPMAT_HOST: z.string().default('0.0.0.0'),
   SLIPMAT_PORT: z.coerce.number().int().min(1).max(65535).default(5544),
@@ -56,7 +77,29 @@ const envSchema = z.object({
     .regex(/^\d{3}-\d{2}-\d{3}$/, 'HomeKit PIN must look like 123-45-678')
     .optional(),
   SLIPMAT_HOMEKIT_NAME: z.string().default('Slipmat'),
+
+  /**
+   * Setting this turns the MQTT publisher on, for Home Assistant. Credentials
+   * may be embedded in the URL or given separately below; the separate ones win.
+   */
+  SLIPMAT_MQTT_URL: z
+    .string()
+    .refine(isMqttUrl, { message: 'Expected an mqtt:// or mqtts:// URL, like mqtt://broker:1883' })
+    .optional(),
+  SLIPMAT_MQTT_USERNAME: z.string().optional(),
+  SLIPMAT_MQTT_PASSWORD: z.string().optional(),
+  SLIPMAT_MQTT_DISCOVERY_PREFIX: mqttTopic.default('homeassistant'),
+  SLIPMAT_MQTT_BASE_TOPIC: mqttTopic.default('slipmat'),
 })
+
+export type MqttConfig = {
+  /** The broker URL with any credentials taken out, so it is safe to log. */
+  url: string
+  username: string | undefined
+  password: string | undefined
+  discoveryPrefix: string
+  baseTopic: string
+}
 
 export type Config = {
   host: string
@@ -73,6 +116,8 @@ export type Config = {
   utilityZoneId: string | undefined
   timeZone: string
   homekit: { enabled: boolean; pin: string | undefined; name: string }
+  /** Undefined unless SLIPMAT_MQTT_URL is set. */
+  mqtt: MqttConfig | undefined
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -111,5 +156,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       pin: parsed.SLIPMAT_HOMEKIT_PIN,
       name: parsed.SLIPMAT_HOMEKIT_NAME,
     },
+    mqtt: parsed.SLIPMAT_MQTT_URL ? mqttConfig(parsed) : undefined,
+  }
+}
+
+function mqttConfig(parsed: z.infer<typeof envSchema>): MqttConfig {
+  // Validated above, so this parses.
+  const url = new URL(parsed.SLIPMAT_MQTT_URL as string)
+  const embeddedUser = url.username ? decodeURIComponent(url.username) : undefined
+  const embeddedPassword = url.password ? decodeURIComponent(url.password) : undefined
+  // Taken out of the URL so nothing that logs or displays it can leak them.
+  url.username = ''
+  url.password = ''
+  return {
+    url: url.toString().replace(/\/$/, ''),
+    username: parsed.SLIPMAT_MQTT_USERNAME ?? embeddedUser,
+    password: parsed.SLIPMAT_MQTT_PASSWORD ?? embeddedPassword,
+    discoveryPrefix: parsed.SLIPMAT_MQTT_DISCOVERY_PREFIX,
+    baseTopic: parsed.SLIPMAT_MQTT_BASE_TOPIC,
   }
 }

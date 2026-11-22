@@ -51,4 +51,11 @@ services:
       # Unset generates a PIN on first run; it is shown in Settings.
       SLIPMAT_HOMEKIT_PIN: ${SLIPMAT_HOMEKIT_PIN:-}
       SLIPMAT_HOMEKIT_NAME: ${SLIPMAT_HOMEKIT_NAME:-Slipmat}
+      # Home Assistant over MQTT: off unless a broker URL is set, such as
+      # mqtt://homeassistant.local:1883. Credentials can go in the URL or below.
+      SLIPMAT_MQTT_URL: ${SLIPMAT_MQTT_URL:-}
+      SLIPMAT_MQTT_USERNAME: ${SLIPMAT_MQTT_USERNAME:-}
+      SLIPMAT_MQTT_PASSWORD: ${SLIPMAT_MQTT_PASSWORD:-}
+      SLIPMAT_MQTT_DISCOVERY_PREFIX: ${SLIPMAT_MQTT_DISCOVERY_PREFIX:-homeassistant}
+      SLIPMAT_MQTT_BASE_TOPIC: ${SLIPMAT_MQTT_BASE_TOPIC:-slipmat}
     restart: unless-stopped

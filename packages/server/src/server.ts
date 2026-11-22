@@ -11,6 +11,8 @@ import type { Config } from './config.js'
 import { openDatabase } from './db/index.js'
 import type { HomeKitBridge } from './homekit/bridge.js'
 import type { Logger } from './logger.js'
+import type { MqttPublisher } from './mqtt/bridge.js'
+import type { MqttConnect } from './mqtt/client.js'
 import { ActivationEngine } from './presets/activate.js'
 import { PresetRepository } from './presets/repository.js'
 import { registerPlaybackRoutes } from './routes/playback.js'
@@ -34,6 +36,8 @@ export type BuildServerOptions = {
   logger: Logger
   /** Injected by tests so nothing ever reaches a real household. */
   driver?: SonosDriver
+  /** Injected by tests so MQTT goes to an in-memory broker. */
+  mqttConnect?: MqttConnect
 }
 
 export type App = FastifyInstance
@@ -42,6 +46,7 @@ export async function buildServer({
   config,
   logger,
   driver: injected,
+  mqttConnect,
 }: BuildServerOptions): Promise<App> {
   // Widened to FastifyBaseLogger deliberately: passing pino's concrete Logger
   // specialises Fastify's logger generic, which then makes every route module
@@ -142,12 +147,38 @@ export async function buildServer({
     }
   }
 
+  // Off unless SLIPMAT_MQTT_URL is set, and the client library is likewise only
+  // imported when it is. Never waits on the broker: one that's down is retried
+  // in the background.
+  let mqtt: MqttPublisher | undefined
+  if (config.mqtt) {
+    try {
+      const { startMqttPublisher } = await import('./mqtt/bridge.js')
+      mqtt = await startMqttPublisher({
+        config: config.mqtt,
+        logger,
+        repo,
+        engine,
+        driver,
+        store,
+        version: process.env.SLIPMAT_VERSION ?? 'dev',
+        connect: mqttConnect,
+      })
+      app.addHook('onClose', async () => mqtt?.stop())
+    } catch (err) {
+      logger.error({ err }, 'MQTT publisher failed to start; continuing without it')
+    }
+  }
+
   await registerPresetRoutes(app, {
     repo,
     engine,
     driver,
     cache,
-    onPresetsChanged: () => homekit?.sync(),
+    onPresetsChanged: () => {
+      homekit?.sync()
+      mqtt?.sync()
+    },
     timeZone,
   })
   await registerWebhookRoutes(app, { repo, engine, driver, store, settings, timeZone })
@@ -200,6 +231,13 @@ export async function buildServer({
     homekit?.sync()
     return { muteZones: next }
   })
+
+  app.get('/api/mqtt', async () => ({
+    enabled: !!config.mqtt,
+    connected: mqtt?.connected() ?? false,
+    // Credentials were taken out of the URL when the config was loaded.
+    broker: config.mqtt?.url ?? null,
+  }))
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) {
