@@ -51,7 +51,11 @@ describe('mute all', () => {
   })
 
   it('only touches rooms that need changing', async () => {
-    await app.inject({ method: 'POST', url: `/api/zones/${KITCHEN}/mute`, payload: { muted: true } })
+    await app.inject({
+      method: 'POST',
+      url: `/api/zones/${KITCHEN}/mute`,
+      payload: { muted: true },
+    })
     driver.calls.length = 0
 
     const res = await app.inject({ method: 'POST', url: '/api/mute-all', payload: { muted: true } })
