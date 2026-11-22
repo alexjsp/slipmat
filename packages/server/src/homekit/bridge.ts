@@ -9,6 +9,7 @@ import type { PresetRepository } from '../presets/repository.js'
 import type { SettingsStore } from '../settings.js'
 import type { SonosDriver } from '../sonos/driver.js'
 import type { SystemStateStore } from '../state/store.js'
+import { buildVolumeDimmer, type VolumeDimmer } from './volume-dimmer.js'
 
 export type HomeKitDeps = {
   config: Config
@@ -17,14 +18,14 @@ export type HomeKitDeps = {
   engine: ActivationEngine
   driver: SonosDriver
   store: SystemStateStore
-  /** Which rooms get their own mute switch. */
+  /** Which rooms get their own mute switch and volume dimmer. */
   settings: SettingsStore
   /** The configured PIN, or the generated one kept in settings. */
   pincode: string
 }
 
 export type HomeKitBridge = {
-  /** Re-sync accessories after presets or mute switches are added, renamed or removed. */
+  /** Re-sync accessories after presets or per-room accessories are added, renamed or removed. */
   sync(): void
   setupUri(): string | undefined
   pincode: string
@@ -193,6 +194,36 @@ export async function startHomeKitBridge(deps: HomeKitDeps): Promise<HomeKitBrid
     }
   }
 
+  /** Per-room volume dimmers, keyed by zone id. */
+  const volumeDimmers = new Map<string, VolumeDimmer>()
+
+  const syncVolumeDimmers = () => {
+    const wanted = deps.settings.homekitVolumeZones()
+    const wantedIds = new Set(wanted.map((zone) => zone.zoneId))
+
+    for (const [zoneId, dimmer] of volumeDimmers) {
+      if (wantedIds.has(zoneId)) continue
+      bridge.removeBridgedAccessory(dimmer.accessory, false)
+      volumeDimmers.delete(zoneId)
+    }
+
+    for (const { zoneId, zoneName } of wanted) {
+      if (volumeDimmers.has(zoneId)) continue
+      // Prefer the live name; the stored one only covers a room that's offline.
+      const liveName = deps.store.current.zones.find((zone) => zone.id === zoneId)?.name ?? zoneName
+      const dimmer = buildVolumeDimmer({
+        hap,
+        zoneId,
+        zoneName: liveName,
+        driver: deps.driver,
+        store: deps.store,
+        logger,
+      })
+      volumeDimmers.set(zoneId, dimmer)
+      bridge.addBridgedAccessory(dimmer.accessory)
+    }
+  }
+
   const sync = () => {
     const wanted = deps.repo.list().filter((preset) => preset.homekitEnabled)
     const wantedIds = new Set(wanted.map((preset) => preset.id))
@@ -216,9 +247,14 @@ export async function startHomeKitBridge(deps: HomeKitDeps): Promise<HomeKitBrid
     }
 
     syncMuteSwitches()
+    syncVolumeDimmers()
 
     logger.info(
-      { presetSwitches: presetAccessories.size, muteSwitches: muteAccessories.size },
+      {
+        presetSwitches: presetAccessories.size,
+        muteSwitches: muteAccessories.size,
+        volumeDimmers: volumeDimmers.size,
+      },
       'homekit accessories synced',
     )
   }
@@ -251,6 +287,7 @@ export async function startHomeKitBridge(deps: HomeKitDeps): Promise<HomeKitBrid
         service.updateCharacteristic(Characteristic.Name, name)
       }
     }
+    for (const dimmer of volumeDimmers.values()) dimmer.push()
   })
 
   // Not the PIN: it is shown in Settings, and logs travel further than that.

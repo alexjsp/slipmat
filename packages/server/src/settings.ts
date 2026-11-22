@@ -14,6 +14,7 @@ const PAUSE_ALL_TOKEN_KEY = 'pause_all_token'
 /** Reserved webhook token for the system-wide Mute All action. */
 const MUTE_ALL_TOKEN_KEY = 'mute_all_token'
 const HOMEKIT_MUTE_ZONES_KEY = 'homekit_mute_zones'
+const HOMEKIT_VOLUME_ZONES_KEY = 'homekit_volume_zones'
 const BLOCKLIST_KEY = 'blocklist'
 const TIMEZONE_KEY = 'time_zone'
 const SESSION_SECRET_KEY = 'session_secret'
@@ -97,6 +98,15 @@ export class SettingsStore {
 
   setHomekitMuteZones(zones: HomeKitZone[]): void {
     this.set(HOMEKIT_MUTE_ZONES_KEY, JSON.stringify(zones))
+  }
+
+  /** Rooms exposed to HomeKit as a volume dimmer. Opt-in for the same reason. */
+  homekitVolumeZones(): HomeKitZone[] {
+    return this.zoneList(HOMEKIT_VOLUME_ZONES_KEY)
+  }
+
+  setHomekitVolumeZones(zones: HomeKitZone[]): void {
+    this.set(HOMEKIT_VOLUME_ZONES_KEY, JSON.stringify(zones))
   }
 
   private zoneList(key: string): HomeKitZone[] {

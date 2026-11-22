@@ -204,6 +204,7 @@ export async function buildServer({
     pincode: homekit?.pincode ?? null,
     setupUri: homekit?.setupUri() ?? null,
     muteZones: settings.homekitMuteZones(),
+    volumeZones: settings.homekitVolumeZones(),
   }))
 
   /**
@@ -239,6 +240,20 @@ export async function buildServer({
     settings.setHomekitMuteZones(result.zones)
     homekit?.sync()
     return { muteZones: result.zones }
+  })
+
+  /** Which rooms get a HomeKit volume dimmer. */
+  app.put('/api/homekit/volume-zones', async (request, reply) => {
+    const body = homekitZoneSelectionRequestSchema.parse(request.body)
+    const result = resolveHomekitZones(body.zoneIds, settings.homekitVolumeZones())
+    if ('unknownZoneId' in result) {
+      return reply
+        .status(400)
+        .send({ error: 'unknown_zone', message: `No room with id ${result.unknownZoneId}` })
+    }
+    settings.setHomekitVolumeZones(result.zones)
+    homekit?.sync()
+    return { volumeZones: result.zones }
   })
 
   app.get('/api/mqtt', async () => ({
