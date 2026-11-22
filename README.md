@@ -54,6 +54,9 @@ or Home Assistant switch that also shows whether it's playing.
 - **Webhooks** for every preset, Pause All and Mute All, using GET or POST.
 - **HomeKit**: an optional built-in bridge, with no Homebridge needed, that shows presets as
   switches in the Home app, plus a Mute All switch and an optional mute switch for each room.
+  A room can also get a **volume dimmer**, a light whose brightness is the room's volume and which
+  is off while it's muted, so an automation can set a level (the TV switching to the Xbox puts the
+  living room at 40).
 - **Home Assistant**: optional MQTT publishing with discovery, so presets, Pause All, Mute All and
   every room's mute turn up as entities with live state. See [below](#home-assistant).
 - **Blocked music**: tracks, artists or albums that should never play, whichever preset queued
