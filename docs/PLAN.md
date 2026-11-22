@@ -186,12 +186,26 @@ When enabled: one `Switch` per preset with `homekit: true` (on → activate, off
 
 Mute switches: a **Mute All** switch (stateful — on iff every reachable zone is muted; on mutes every zone, TV included; off unmutes every zone rather than restoring a previous state), plus an opt-in `Switch` per room ("Kitchen Mute", on = muted), chosen in Settings and stored in the `homekit_mute_zones` setting. A room's accessory UUID is derived from its zone id; while the room is offline its switch stays and reports No Response rather than being removed, so automations using it don't break. Muting several rooms at once is a Home app scene over these switches, not a Slipmat concept.
 
+### MQTT / Home Assistant (`server/mqtt/`) — optional, off by default
+Publishes to an MQTT broker with Home Assistant discovery, for a household that runs HA: webhooks can't report state or mute a single room, and the REST API is session-gated. Gated behind `SLIPMAT_MQTT_URL` (`mqtt://` or `mqtts://`, credentials in the URL or `SLIPMAT_MQTT_USERNAME`/`_PASSWORD`); unset, the `mqtt` package is never imported. Starting never waits on the broker; reconnects back off from 1s to 60s and log once per outage. Credentials are stripped from the URL at config load, so nothing that logs it can leak them.
+
+One HA device, identified by the node id (the base topic, `slipmat` by default). Entities, all calling the same services as HomeKit and webhooks:
+- `switch` per preset (every preset, not just the HomeKit ones): `<base>/preset/<id>/set` ON/OFF → activate/stop, state from `isStillPlaying`. unique_id `<node>_preset_<id>`, so renames keep the entity.
+- `button` Pause All Music: `<base>/pause_all/press`.
+- `switch` Mute All: `<base>/mute_all/{set,state}`, state from `isEverythingMuted`.
+- `switch` per room: `<base>/zone/<zoneId>/mute/{set,state}`, unique_id `<node>_zone_<zoneId>_mute`. Every room, not the HomeKit selection: HA users pick entities in HA, and an entity costs nothing there the way a tile in the Home app does.
+
+Availability: `<base>/status` `online`/`offline`, retained, with an LWT. Rooms also have `<base>/zone/<id>/availability`, combined with `availability_mode: all`, so an offline room reads unavailable instead of being removed — the same choice as HomeKit's No Response.
+
+Discovery configs and states are retained and sent only when they change, from the store's change event plus a 15s re-check for preset state. The broker's retained configs are the memory of what was published: on connect Slipmat subscribes to `<prefix>/+/<node>/+/config`, clears any preset entity it no longer has (deleted while it was away), and keeps any room entity it doesn't currently see (offline at startup), unavailable. Rooms are never removed automatically, since an unplugged speaker drops out of the topology exactly like a removed one; deleting the device in HA clears everything, and Slipmat republishes only what's current. Commands published with the retain flag are ignored so they can't replay on reconnect. HA's birth message (`<prefix>/status` `online`) triggers a full republish.
+
 ### API (`server/routes/`)
 - `GET /api/system` snapshot; `GET /api/events` WebSocket diffs.
 - `POST /api/zones/:id/{play,pause,next,previous,seek,volume,mute}`; `POST /api/groups/{join,leave}`.
 - `GET/POST/PATCH/DELETE /api/presets`; `POST /api/presets/:id/{activate,stop,restart}`; `GET /api/presets/export`.
 - `GET /api/sources/browse?path=` (favourites / playlists / library); `POST /api/sources/resolve` — paste a URL, preview the track list before saving.
 - `POST /api/pause-all`; `POST /api/mute-all` `{ muted }`; `PUT /api/homekit/mute-zones` `{ zoneIds }`.
+- `GET /api/mqtt` — whether MQTT is configured and connected, and the broker URL (credentials stripped).
 - `GET|POST /api/webhooks/:token` — per-preset tokens plus reserved pause-all and mute-all tokens (mute-all: default action mutes, `stop` unmutes, `toggle` flips); regenerable; GET supported so Shortcuts / Stream Deck / Node-RED can fire them. Not session-gated. Responds immediately; activation runs async.
 - `GET /api/art?…` — proxies speaker `:1400/getaa` artwork so it works off-LAN behind Tailscale or a reverse proxy.
 

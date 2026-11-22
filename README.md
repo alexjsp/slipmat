@@ -18,7 +18,7 @@ no cloud and no Sonos account involved, and nothing leaves the house.
 Its heart is **presets**. A preset groups a set of speakers, sets each one's volume, and starts a
 queue shuffled together from as many playlists, albums and favourites as you like. Start one from
 the web UI, from a webhook (Shortcuts, Stream Deck, Node-RED), on a schedule, or with a HomeKit
-switch that also shows whether it's playing.
+or Home Assistant switch that also shows whether it's playing.
 
 ## Everyday playback
 
@@ -54,6 +54,8 @@ switch that also shows whether it's playing.
 - **Webhooks** for every preset, Pause All and Mute All, using GET or POST.
 - **HomeKit**: an optional built-in bridge, with no Homebridge needed, that shows presets as
   switches in the Home app, plus a Mute All switch and an optional mute switch for each room.
+- **Home Assistant**: optional MQTT publishing with discovery, so presets, Pause All, Mute All and
+  every room's mute turn up as entities with live state. See [below](#home-assistant).
 - **Blocked music**: tracks, artists or albums that should never play, whichever preset queued
   them.
 
@@ -118,7 +120,40 @@ See [`.env.example`](.env.example) for the full list. The ones that matter:
 | `SLIPMAT_SEED_IP` | — | Discovery fallback. |
 | `SLIPMAT_HOMEKIT` | `0` | Set to `1` to enable the embedded HomeKit bridge. |
 | `SLIPMAT_HOMEKIT_PIN` | generated | Pairing code. Generated on first run if unset, and shown in Settings. |
+| `SLIPMAT_MQTT_URL` | — | Set to an `mqtt://` or `mqtts://` broker URL to publish to Home Assistant. |
 | `PUID` / `PGID` | `10001` | User and group the server runs as. `/data` is handed to them on start. |
+
+### Home Assistant
+
+Slipmat can publish to an MQTT broker, such as Home Assistant's Mosquitto add-on, and announce
+itself with MQTT discovery. A **Slipmat** device then appears under the MQTT integration, with no
+YAML to write:
+
+- A **switch for every preset**: on starts it, off stops it, and it shows whether it's playing.
+- A **Pause All Music** button, which leaves TV audio alone as everywhere else.
+- A **Mute All** switch that's on when every room is muted.
+- A **mute switch for every room**. A room that's offline shows as unavailable rather than
+  disappearing, so automations using it keep working.
+
+Point it at the broker with a user made for it (in Home Assistant, a person under **Settings →
+People** works with the Mosquitto add-on):
+
+```sh
+SLIPMAT_MQTT_URL=mqtt://homeassistant.local:1883
+SLIPMAT_MQTT_USERNAME=slipmat
+SLIPMAT_MQTT_PASSWORD=…
+```
+
+Credentials can also go in the URL. `SLIPMAT_MQTT_DISCOVERY_PREFIX` (default `homeassistant`) and
+`SLIPMAT_MQTT_BASE_TOPIC` (default `slipmat`) change the topics; give each Slipmat its own base
+topic if you run more than one. If the broker is down, Slipmat carries on and keeps trying in the
+background. Settings shows whether it's connected.
+
+A room you've removed from Sonos stays as an unavailable entity, since Slipmat can't tell it from
+one that's unplugged. To tidy it away, clear its retained discovery message, for example with
+`mosquitto_pub -r -n -t homeassistant/switch/slipmat/zone_<zone id>_mute/config`. Deleting the
+Slipmat device in Home Assistant does the same for every entity, and Slipmat then republishes the
+ones that are current.
 
 ### Authentication is optional
 
