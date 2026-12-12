@@ -6,6 +6,7 @@ struct NowPlayingView: View {
   @Environment(AppModel.self) private var model
   @State private var artwork: Artwork?
   @State private var showQueue = false
+  @State private var showVolume = false
 
   var body: some View {
     let group = model.selectedGroup
@@ -18,7 +19,9 @@ struct NowPlayingView: View {
             let reserved: CGFloat = 350
             let side = max(160, min(geo.size.width - 48, geo.size.height - reserved, 360))
             ScrollView {
-              NowPlayingContent(group: group, artwork: artwork, artworkSide: side, showQueue: $showQueue)
+              NowPlayingContent(
+                group: group, artwork: artwork, artworkSide: side, controlsHidden: showVolume,
+                openVolume: { setVolumePanel(true) })
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
             }
@@ -27,6 +30,22 @@ struct NowPlayingView: View {
             // artwork shadow clipped at the scroll view top, would cut a line across it.
             .scrollEdgeEffectHidden(true, for: .all)
             .scrollClipDisabled()
+            // The volume panel covers the player from the bottom up rather than joining the scroll,
+            // so every room is on screen at once. A tap anywhere else closes it.
+            .overlay(alignment: .bottom) {
+              if showVolume {
+                ZStack(alignment: .bottom) {
+                  Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture { setVolumePanel(false) }
+                  VolumePanel(group: group)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+              }
+            }
+            .onChange(of: group.id) { showVolume = false }
           }
         } else {
           EmptyGroupView()
@@ -60,6 +79,10 @@ struct NowPlayingView: View {
           .preferredColorScheme(.dark)
       }
     }
+  }
+
+  private func setVolumePanel(_ open: Bool) {
+    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showVolume = open }
   }
 
   private func header(_ group: SonosKit.Group?) -> some View {
@@ -99,44 +122,29 @@ struct NowPlayingView: View {
 }
 
 private struct NowPlayingContent: View {
-  @Environment(AppModel.self) private var model
   var group: SonosKit.Group
   var artwork: Artwork?
   var artworkSide: CGFloat
-  @Binding var showQueue: Bool
-  @State private var showVolume = false
+  /// The volume panel is covering the controls; keep their space but hide them.
+  var controlsHidden: Bool
+  var openVolume: () -> Void
 
   var body: some View {
     VStack(spacing: 18) {
       ArtworkHero(group: group, artwork: artwork)
         .frame(width: artworkSide, height: artworkSide)
-      if showVolume {
-        VolumePanel(group: group)
-          .transition(.asymmetric(
-            insertion: .move(edge: .bottom).combined(with: .opacity),
-            removal: .opacity))
-      } else {
-        Group {
-          TrackTitle(group: group)
-          if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
-            ProgressScrubber(group: group, duration: duration)
-          }
-          TransportControls(group: group)
-          VolumeControl(group: group) {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showVolume = true }
-          }
+      VStack(spacing: 18) {
+        TrackTitle(group: group)
+        if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
+          ProgressScrubber(group: group, duration: duration)
         }
-        .transition(.opacity)
+        TransportControls(group: group)
+        VolumeControl(group: group, open: openVolume)
       }
+      .opacity(controlsHidden ? 0 : 1)
+      .allowsHitTesting(!controlsHidden)
     }
     .padding(.top, 8)
-    // A tap anywhere outside the panel's own controls puts the player back.
-    .contentShape(.rect)
-    .onTapGesture {
-      guard showVolume else { return }
-      withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showVolume = false }
-    }
-    .onChange(of: group.id) { showVolume = false }
   }
 }
 

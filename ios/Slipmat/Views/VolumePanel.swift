@@ -12,8 +12,24 @@ struct VolumePanel: View {
   @State private var live: Row = .group
 
   var body: some View {
+    // Everything on screen at once; only a house too big for the screen scrolls inside the panel.
+    ViewThatFits(in: .vertical) {
+      rows
+      ScrollView { rows }.scrollIndicators(.hidden)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .foregroundStyle(.white)
+    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+    .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
+    // Swallow taps on the panel's padding so they don't close it.
+    .contentShape(.rect)
+    .onTapGesture {}
+  }
+
+  private var rows: some View {
     let zones = model.zones(in: group)
-    VStack(alignment: .leading, spacing: 0) {
+    return VStack(alignment: .leading, spacing: 0) {
       if zones.count > 1 {
         ForEach(zones) { zone in
           VolumeRow(
@@ -38,13 +54,6 @@ struct VolumePanel: View {
           setVolume: model.setGroupVolume)
       }
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
-    .foregroundStyle(.white)
-    .glassEffect(.regular, in: .rect(cornerRadius: 24))
-    // Swallow taps on the panel's padding so they don't close it.
-    .contentShape(.rect)
-    .onTapGesture {}
   }
 }
 
