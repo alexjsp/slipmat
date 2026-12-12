@@ -51,8 +51,14 @@ struct NowPlayingView: View {
       let loaded = await ArtworkCache.shared.load(url)
       withAnimation(.easeInOut(duration: 0.6)) { artwork = loaded }
     }
+    // Keep Up Next current while this screen is showing: a new group, track or source is when the
+    // queue is most likely to have changed under us.
+    .task(id: QueueRefreshKey(group: group)) { await model.refreshQueue() }
     .sheet(isPresented: $showQueue) {
-      if let group { QueueSheet(groupID: group.id).preferredColorScheme(.dark) }
+      if let group {
+        QueueSheet(groupID: group.id, cached: model.cachedQueue(for: group.id))
+          .preferredColorScheme(.dark)
+      }
     }
   }
 
@@ -388,5 +394,19 @@ private struct EmptyGroupView: View {
     .foregroundStyle(.white)
     .padding(.horizontal, 24)
     .padding(.bottom, 24)
+  }
+}
+
+private struct QueueRefreshKey: Hashable {
+  var groupID: String?
+  var trackURI: String?
+  var trackNumber: Int?
+  var kind: PlaybackKind?
+
+  init(group: SonosKit.Group?) {
+    groupID = group?.id
+    trackURI = group?.currentTrack?.uri
+    trackNumber = group?.queueTrackNumber
+    kind = group?.playbackKind
   }
 }

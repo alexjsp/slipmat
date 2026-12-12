@@ -109,6 +109,30 @@ final class AppModel {
     }
   }
 
+  // MARK: Queue
+
+  /// The selected group's queue, kept fresh while Now Playing is on screen so Up Next opens
+  /// with it already there. `queueGroupID` says whose queue it is.
+  private(set) var queue: [QueueItem] = []
+  private(set) var queueGroupID: String?
+
+  /// Re-reads the selected group's queue. Failures are quiet: this is a prefetch, and the queue
+  /// sheet reports its own errors.
+  func refreshQueue() async {
+    guard let id = selectedGroup?.id else { return }
+    guard let fresh = try? await household.queue(group: id), selectedGroup?.id == id else { return }
+    storeQueue(fresh, for: id)
+  }
+
+  func storeQueue(_ items: [QueueItem], for groupID: String) {
+    queue = items
+    queueGroupID = groupID
+  }
+
+  func cachedQueue(for groupID: String) -> [QueueItem]? {
+    queueGroupID == groupID ? queue : nil
+  }
+
   // MARK: Selection
 
   var selectedGroup: SonosKit.Group? {
@@ -267,6 +291,7 @@ final class AppModel {
         try await playNextQueue.playNext(item, group: group, household: household)
         Haptics.success()
         toast = Toast(message: "Playing next: \(title)", systemImage: "text.line.first.and.arrowtriangle.forward")
+        await refreshQueue()
       } catch {
         show(error)
       }
@@ -286,6 +311,7 @@ final class AppModel {
         }
         Haptics.success()
         toast = Toast(message: "Added to queue: \(title)", systemImage: "text.badge.plus")
+        await refreshQueue()
       } catch {
         show(error)
       }
@@ -302,6 +328,7 @@ final class AppModel {
           group: group.id, item, position: position, asNext: position > 0)
         try await household.playFromQueue(group: group.id, trackNumber: number)
         Haptics.success()
+        await refreshQueue()
       } catch {
         show(error)
       }

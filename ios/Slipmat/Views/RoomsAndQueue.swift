@@ -177,9 +177,16 @@ struct QueueSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   var groupID: String
-  @State private var items: [QueueItem] = []
-  @State private var loading = true
+  @State private var items: [QueueItem]
+  @State private var loading: Bool
   @State private var editMode: EditMode = .inactive
+
+  /// Opens with the queue Now Playing has been keeping fresh, so there's usually nothing to wait for.
+  init(groupID: String, cached: [QueueItem]?) {
+    self.groupID = groupID
+    _items = State(initialValue: cached ?? [])
+    _loading = State(initialValue: cached == nil)
+  }
 
   var body: some View {
     let current = model.snapshot.group(groupID)?.queueTrackNumber
@@ -219,6 +226,9 @@ struct QueueSheet: View {
         // Open with the playing track near the top rather than at track 1.
         if let current { proxy.scrollTo(current, anchor: .top) }
       }
+      .onAppear {
+        if let current, !items.isEmpty { proxy.scrollTo(current, anchor: .top) }
+      }
       }
       .overlay {
         if loading && items.isEmpty {
@@ -255,11 +265,16 @@ struct QueueSheet: View {
   }
 
   @State private var edits: Task<Void, Never>?
+  /// Edits shown on screen but not yet sent to Sonos.
+  @State private var pendingEdits = 0
 
   private func reload() async {
     do {
       let fresh = try await model.household.queue(group: groupID)
-      withAnimation { items = fresh }
+      // Don't let a read finished mid-edit undo the edit on screen; the edit's own reload follows.
+      guard pendingEdits == 0 else { return }
+      if fresh != items { withAnimation { items = fresh } }
+      model.storeQueue(fresh, for: groupID)
     } catch {
       model.show(error)
     }
@@ -305,9 +320,11 @@ struct QueueSheet: View {
     _ edit: @escaping @MainActor (any SonosHousehold, String) async throws -> Void
   ) {
     let previous = edits
+    pendingEdits += 1
     edits = Task {
       await previous?.value
       do { try await edit(model.household, groupID) } catch { model.show(error) }
+      pendingEdits -= 1
       await reload()
     }
   }
