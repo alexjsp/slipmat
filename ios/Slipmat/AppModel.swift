@@ -22,7 +22,10 @@ final class AppModel {
   var toast: Toast?
   private(set) var activatingPresetID: String?
   /// Whether the launch-time "which group?" decision has been made for this foreground session.
-  private var choseDefaultGroup = false
+  private(set) var choseDefaultGroup = false
+  /// True while `snapshot` is the state remembered from last time rather than read from the
+  /// speakers: it's on screen so launch isn't a loading screen, and goes as soon as they answer.
+  private(set) var showingRememberedState = false
   private var snapshotTask: Task<Void, Never>?
 
   init(household: any SonosHousehold, store: PresetStore, server: ServerConnection) {
@@ -32,6 +35,14 @@ final class AppModel {
     self.activator = PresetActivator(household: household)
     self.lastGroup = LastGroupMemory(defaults: AppGroup.defaults)
     self.snapshot = household.currentSnapshot
+    if let remembered = LastHouseholdState.load() {
+      if !snapshot.ready {
+        snapshot = remembered.placeholder
+        showingRememberedState = true
+      }
+      // Show the room from last time straight away; the default-group choice can still move it.
+      if let zone = remembered.selectedZoneID, snapshot.zone(zone) != nil { selectedZoneID = zone }
+    }
     observeHousehold()
   }
 
@@ -75,6 +86,9 @@ final class AppModel {
 
   func enteredBackground() {
     returningFromBackground = true
+    if !showingRememberedState {
+      LastHouseholdState.save(snapshot, selectedZoneID: selectedGroup?.coordinatorZoneID)
+    }
     let previous = lifecycle
     lifecycle = Task { [household] in
       await previous?.value
@@ -87,6 +101,11 @@ final class AppModel {
     snapshotTask = Task { [weak self, household] in
       for await snapshot in household.snapshots() {
         guard let self else { return }
+        // Keep the remembered state up until the speakers have actually been read.
+        if self.showingRememberedState {
+          guard snapshot.ready else { continue }
+          self.showingRememberedState = false
+        }
         self.snapshot = snapshot
         self.prefetchArtwork()
         self.chooseDefaultGroupIfNeeded()
@@ -96,7 +115,7 @@ final class AppModel {
   }
 
   private func chooseDefaultGroupIfNeeded() {
-    guard snapshot.ready, !waitingForFreshState else { return }
+    guard snapshot.ready, !waitingForFreshState, !showingRememberedState else { return }
     // Keep the user's choice while the room still exists.
     if choseDefaultGroup, let zone = selectedZoneID, snapshot.zone(zone) != nil { return }
     choseDefaultGroup = true

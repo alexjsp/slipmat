@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import UIKit
 
@@ -25,12 +26,33 @@ final class ArtworkCache {
 
   func cached(_ url: URL) -> Artwork? { cache.object(forKey: url as NSURL)?.artwork }
 
+  /// From memory or, failing that, from the copy kept on disk: decoded right here, so a launch can
+  /// show the artwork from its first frame instead of waiting on the speaker.
+  func cachedOrOnDisk(_ url: URL) -> Artwork? {
+    if let hit = cached(url) { return hit }
+    guard let data = try? Data(contentsOf: Self.diskURL(for: url)),
+      let artwork = Self.decode(data, resize: false)
+    else { return nil }
+    cache.setObject(Box(artwork), forKey: url as NSURL)
+    return artwork
+  }
+
   func load(_ url: URL) async -> Artwork? {
     if let hit = cached(url) { return hit }
     if let task = inFlight[url] { return await task.value }
     let task = Task<Artwork?, Never> {
+      let file = Self.diskURL(for: url)
+      if let data = try? Data(contentsOf: file),
+        let artwork = await Task.detached(priority: .userInitiated, operation: { Self.decode(data, resize: false) }).value
+      {
+        return artwork
+      }
       guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-      return await Task.detached(priority: .userInitiated) { Self.decode(data) }.value
+      return await Task.detached(priority: .userInitiated) {
+        let artwork = Self.decode(data)
+        if let artwork { Self.store(artwork, at: file) }
+        return artwork
+      }.value
     }
     inFlight[url] = task
     let artwork = await task.value
@@ -39,9 +61,44 @@ final class ArtworkCache {
     return artwork
   }
 
-  nonisolated private static func decode(_ data: Data) -> Artwork? {
+  // MARK: Disk
+
+  nonisolated private static let directory: URL = {
+    let dir = URL.cachesDirectory.appending(path: "Artwork", directoryHint: .isDirectory)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+  }()
+  nonisolated private static let maxFilesOnDisk = 60
+
+  nonisolated private static func diskURL(for url: URL) -> URL {
+    let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+    let name = digest.map { String(format: "%02x", $0) }.joined()
+    return directory.appending(path: name + ".jpg")
+  }
+
+  /// Keeps the already-resized image, so reading it back is quick, and trims the oldest files.
+  nonisolated private static func store(_ artwork: Artwork, at file: URL) {
+    guard let data = artwork.image.jpegData(compressionQuality: 0.85) else { return }
+    try? data.write(to: file, options: .atomic)
+    let fm = FileManager.default
+    guard
+      let files = try? fm.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: [.contentModificationDateKey]),
+      files.count > maxFilesOnDisk
+    else { return }
+    let byAge = files.sorted {
+      let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      return a < b
+    }
+    for old in byAge.prefix(files.count - maxFilesOnDisk) { try? fm.removeItem(at: old) }
+  }
+
+  nonisolated private static func decode(_ data: Data, resize: Bool = true) -> Artwork? {
     guard let source = UIImage(data: data) else { return nil }
-    let image = source.preparingThumbnail(of: CGSize(width: 900, height: 900)) ?? source
+    let image =
+      resize ? (source.preparingThumbnail(of: CGSize(width: 900, height: 900)) ?? source)
+      : (source.preparingForDisplay() ?? source)
     let (palette, luminance) = sample(image)
     return Artwork(image: image, palette: palette, isLight: luminance > 0.62)
   }

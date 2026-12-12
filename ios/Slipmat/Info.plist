@@ -4,6 +4,12 @@
 <dict>
 	<!-- An array, which the generated Info.plist's INFOPLIST_KEY_ settings can't express. Without it
 	     iOS refuses Bonjour browsing and never asks for Local Network access. -->
+	<!-- Dark, like Now Playing, rather than the generated launch screen's white flash. -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_sonos._tcp</string>

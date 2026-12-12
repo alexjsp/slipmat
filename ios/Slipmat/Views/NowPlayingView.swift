@@ -75,7 +75,7 @@ struct NowPlayingView: View {
     }
     .onAppear {
       // Before the first frame, so the old track's artwork never shows.
-      if let url = group?.currentTrack?.artURL, let hit = ArtworkCache.shared.cached(url) {
+      if let url = group?.currentTrack?.artURL, let hit = ArtworkCache.shared.cachedOrOnDisk(url) {
         artwork = hit
       }
       settle()
@@ -90,7 +90,7 @@ struct NowPlayingView: View {
         withAnimation { artwork = nil }
         return
       }
-      if let hit = ArtworkCache.shared.cached(url) {
+      if let hit = ArtworkCache.shared.cachedOrOnDisk(url) {
         artwork = hit
         return
       }
@@ -138,6 +138,8 @@ struct NowPlayingView: View {
       .buttonStyle(.plain)
       .glassEffect(.regular.interactive(), in: .capsule)
       .accessibilityIdentifier("roomButton")
+      // Not while the app is still working out which group to show at launch.
+      .opacity(group == nil && !model.choseDefaultGroup ? 0 : 1)
       Spacer()
       if group?.playbackKind == .queue || group?.playbackKind == .idle {
         Button {
@@ -460,16 +462,21 @@ struct GlassSlider: View {
 
 private struct EmptyGroupView: View {
   @Environment(AppModel.self) private var model
+  @State private var showSearching = false
 
   var body: some View {
     VStack(spacing: 18) {
       Spacer()
-      if !model.snapshot.ready {
-        ProgressView().controlSize(.large).tint(.white)
-        Text("Looking for speakers…").font(.headline)
-        Text("Make sure you're on the same Wi-Fi as your Sonos system.")
-          .font(.subheadline).foregroundStyle(.white.opacity(0.7))
-          .multilineTextAlignment(.center)
+      if !model.snapshot.ready || !model.choseDefaultGroup {
+        // Usually only a moment, so nothing at all at first: a spinner that flashes up and away
+        // looks worse than a beat of plain background.
+        if showSearching {
+          ProgressView().controlSize(.large).tint(.white)
+          Text("Looking for speakers…").font(.headline)
+          Text("Make sure you're on the same Wi-Fi as your Sonos system.")
+            .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+            .multilineTextAlignment(.center)
+        }
       } else {
         Image(systemName: "hifispeaker.2").font(.system(size: 56, weight: .light))
         Text("Nothing selected").font(.title2.bold())
@@ -482,6 +489,11 @@ private struct EmptyGroupView: View {
     .foregroundStyle(.white)
     .padding(.horizontal, 24)
     .padding(.bottom, 24)
+    .animation(.easeOut(duration: 0.3), value: showSearching)
+    .task {
+      try? await Task.sleep(for: .seconds(1.5))
+      showSearching = true
+    }
   }
 }
 
