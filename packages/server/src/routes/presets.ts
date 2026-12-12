@@ -90,22 +90,6 @@ export async function registerPresetRoutes(
     return { preset: withSourceMeta(preset), status: statusOf(preset) }
   })
 
-  /**
-   * A preset has to have something to play, but it does not have to own it: a
-   * rule with no conditions counts, which is what lets a preset be nothing but
-   * "rotate through these three playlists".
-   */
-  const nothingToPlay = (
-    sources: unknown[],
-    rules: Array<{ enabled: boolean; condition: RuleCondition; effect: RuleEffect }>,
-  ) => sources.length === 0 && !rulesGuaranteeASource(rules)
-
-  const silentPresetError = {
-    error: 'nothing_to_play',
-    message:
-      'This preset has no sources of its own, so it needs a rule with no conditions that plays something',
-  }
-
   app.post('/api/presets', async (request, reply) => {
     const input = presetInputSchema.parse(request.body)
     if (nothingToPlay(input.sources, input.rules ?? [])) {
@@ -234,7 +218,23 @@ export async function registerPresetRoutes(
   app.get('/api/presets/export', async () => ({ presets: repo.list() }))
 }
 
-async function warmSources(cache: SourceCache, preset: Preset, rules: PresetRule[] = []) {
+/**
+ * A preset has to have something to play, but it does not have to own it: a
+ * rule with no conditions counts, which is what lets a preset be nothing but
+ * "rotate through these three playlists".
+ */
+export const nothingToPlay = (
+  sources: unknown[],
+  rules: Array<{ enabled: boolean; condition: RuleCondition; effect: RuleEffect }>,
+) => sources.length === 0 && !rulesGuaranteeASource(rules)
+
+export const silentPresetError = {
+  error: 'nothing_to_play',
+  message:
+    'This preset has no sources of its own, so it needs a rule with no conditions that plays something',
+}
+
+export async function warmSources(cache: SourceCache, preset: Preset, rules: PresetRule[] = []) {
   // Rules included: they can introduce sources the preset never mentions, and a
   // preset with no sources of its own has nothing else to warm.
   const sources = [

@@ -14,6 +14,8 @@ export const serverEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('state'), state: systemStateSchema }),
   z.object({ type: z.literal('presetStatus'), status: presetStatusSchema }),
   z.object({ type: z.literal('presetsChanged') }),
+  /** The sync change counter moved; a paired device should pull `/api/sync?since=`. */
+  z.object({ type: z.literal('syncChanged'), cursor: z.string() }),
   z.object({
     type: z.literal('toast'),
     level: z.enum(['info', 'warn', 'error']),

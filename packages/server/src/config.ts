@@ -70,6 +70,15 @@ const envSchema = z.object({
     })
     .default(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
 
+  /**
+   * Advertise `_slipmat._tcp` over mDNS so the iOS app can find the server. On
+   * unless set to 0 or false.
+   */
+  SLIPMAT_BONJOUR: z
+    .string()
+    .optional()
+    .transform((v) => v === undefined || !['0', 'false'].includes(v.toLowerCase())),
+
   SLIPMAT_HOMEKIT: boolish,
   /** Unset generates one on first run and keeps it; see SettingsStore.homekitPin. */
   SLIPMAT_HOMEKIT_PIN: z
@@ -115,6 +124,7 @@ export type Config = {
   allowQueueExpansion: boolean
   utilityZoneId: string | undefined
   timeZone: string
+  bonjour: boolean
   homekit: { enabled: boolean; pin: string | undefined; name: string }
   /** Undefined unless SLIPMAT_MQTT_URL is set. */
   mqtt: MqttConfig | undefined
@@ -151,6 +161,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowQueueExpansion: parsed.SLIPMAT_ALLOW_QUEUE_EXPANSION,
     utilityZoneId: parsed.SLIPMAT_UTILITY_ZONE,
     timeZone: parsed.SLIPMAT_TZ,
+    bonjour: parsed.SLIPMAT_BONJOUR,
     homekit: {
       enabled: parsed.SLIPMAT_HOMEKIT,
       pin: parsed.SLIPMAT_HOMEKIT_PIN,

@@ -9,6 +9,7 @@ import { ZodError } from 'zod'
 import { registerAuth } from './auth.js'
 import type { Config } from './config.js'
 import { openDatabase } from './db/index.js'
+import { DeviceStore } from './devices.js'
 import type { HomeKitBridge } from './homekit/bridge.js'
 import type { Logger } from './logger.js'
 import type { MqttPublisher } from './mqtt/bridge.js'
@@ -18,6 +19,7 @@ import { PresetRepository } from './presets/repository.js'
 import { registerPlaybackRoutes } from './routes/playback.js'
 import { registerPresetRoutes } from './routes/presets.js'
 import { registerSourceRoutes } from './routes/sources.js'
+import { registerSyncRoutes } from './routes/sync.js'
 import { registerSystemRoutes } from './routes/system.js'
 import { registerTriggerRoutes } from './routes/triggers.js'
 import { registerWebhookRoutes } from './routes/webhooks.js'
@@ -28,6 +30,7 @@ import { SourceCache } from './sources/cache.js'
 import { SourceRefresher } from './sources/refresher.js'
 import { SourceResolver } from './sources/resolver.js'
 import { SystemStateStore } from './state/store.js'
+import { ChangeCounter } from './sync/changes.js'
 import { TriggerRepository } from './triggers/repository.js'
 import { Scheduler } from './triggers/scheduler.js'
 
@@ -75,11 +78,14 @@ export async function buildServer({
     config.fakeSonos && config.dataDir === ':memory:'
       ? openDatabase({ inMemory: true })
       : openDatabase({ dataDir: config.dataDir })
-  const settings = new SettingsStore(db)
+  // One counter for presets and the blocklist alike, so a paired device's
+  // cursor covers both.
+  const changes = new ChangeCounter(db)
+  const settings = new SettingsStore(db, changes)
 
   // Registered before any route so the Host check and session guard see
   // everything, including the WebSocket upgrade.
-  await registerAuth(app, { config, logger, settings })
+  await registerAuth(app, { config, logger, settings, devices: new DeviceStore(db) })
 
   app.get('/api/health', async () => ({
     status: 'ok',
@@ -87,7 +93,7 @@ export async function buildServer({
     sonosReady: store.current.ready,
   }))
 
-  await registerSystemRoutes(app, { store })
+  await registerSystemRoutes(app, { store, changes })
   await registerPlaybackRoutes(app, { driver, store })
 
   const resolver = new SourceResolver({
@@ -99,7 +105,7 @@ export async function buildServer({
   await registerSourceRoutes(app, { driver, resolver })
 
   const cache = new SourceCache(db, resolver, logger)
-  const repo = new PresetRepository(db)
+  const repo = new PresetRepository(db, changes)
   // A function, not a value: the zone is a stored setting, and a scheduler that
   // captured it at boot would keep firing on the old one until a restart.
   const timeZone = () => settings.timeZone(config.timeZone)
@@ -170,17 +176,12 @@ export async function buildServer({
     }
   }
 
-  await registerPresetRoutes(app, {
-    repo,
-    engine,
-    driver,
-    cache,
-    onPresetsChanged: () => {
-      homekit?.sync()
-      mqtt?.sync()
-    },
-    timeZone,
-  })
+  const onPresetsChanged = () => {
+    homekit?.sync()
+    mqtt?.sync()
+  }
+  await registerPresetRoutes(app, { repo, engine, driver, cache, onPresetsChanged, timeZone })
+  await registerSyncRoutes(app, { repo, settings, driver, cache, onPresetsChanged })
   await registerWebhookRoutes(app, { repo, engine, driver, store, settings, timeZone })
 
   const triggers = new TriggerRepository(db)

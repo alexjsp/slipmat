@@ -1,8 +1,10 @@
 import { createHmac, randomBytes } from 'node:crypto'
+import { pairDeviceRequestSchema } from '@slipmat/shared'
 import argon2 from 'argon2'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Config } from './config.js'
+import type { DeviceStore } from './devices.js'
 import type { Logger } from './logger.js'
 import { LoginThrottle } from './login-throttle.js'
 import type { SettingsStore } from './settings.js'
@@ -29,6 +31,8 @@ function isPublicRoute(route: string | undefined): boolean {
     // Webhooks carry their own secret, and are used by clients that can't log in.
     route.startsWith('/api/webhooks/') ||
     route.startsWith('/api/auth/') ||
+    // How a device gets its token; it checks the password itself when one is set.
+    route === '/api/devices/pair' ||
     route === '/api/health' ||
     // Everything not under /api is the SPA shell, which needs to load in order
     // to render the login form at all.
@@ -95,13 +99,24 @@ function isAllowedHost(host: string | undefined, extra: string[]): boolean {
   return false
 }
 
+/** The token from `Authorization: Bearer <token>`, if the request carries one. */
+function bearerTokenFrom(request: FastifyRequest): string | undefined {
+  const header = request.headers.authorization
+  const match = header?.match(/^Bearer\s+(\S+)\s*$/i)
+  return match?.[1]
+}
+
 export type AuthDeps = {
   config: Config
   logger: Logger
   settings: SettingsStore
+  devices: DeviceStore
 }
 
-export async function registerAuth(app: FastifyInstance, { config, logger, settings }: AuthDeps) {
+export async function registerAuth(
+  app: FastifyInstance,
+  { config, logger, settings, devices }: AuthDeps,
+) {
   const enabled = !!config.password
   const passwordHash = config.password ? await argon2.hash(config.password) : undefined
 
@@ -150,8 +165,18 @@ export async function registerAuth(app: FastifyInstance, { config, logger, setti
         .send({ error: 'cross_site', message: 'Cross-site requests are not allowed' })
     }
 
-    if (!enabled) return
     if (isPublicRoute(route)) return
+
+    // A paired device's token stands in for the session cookie. One that is
+    // presented and wrong is refused even with auth off, so a device that has
+    // been revoked finds out rather than carrying on as if still paired.
+    const bearer = bearerTokenFrom(request)
+    if (bearer !== undefined) {
+      if (devices.authenticate(bearer)) return
+      return reply.status(401).send({ error: 'unauthorized', message: 'This device is not paired' })
+    }
+
+    if (!enabled) return
 
     const sessionId = sessionIdFrom(request)
     if (!sessionId || !isLiveSession(sessionId)) {
@@ -161,16 +186,20 @@ export async function registerAuth(app: FastifyInstance, { config, logger, setti
 
   app.get('/api/auth/status', async () => ({ required: enabled }))
 
+  // Shared by login and pairing: both are a password guess.
   const throttle = new LoginThrottle()
+  const throttled = (request: FastifyRequest) => {
+    const waitMs = throttle.retryAfterMs(request.ip)
+    return waitMs > 0 ? Math.ceil(waitMs / 1000) : 0
+  }
 
   app.post('/api/auth/login', async (request, reply) => {
     if (!enabled) return { ok: true }
 
     // Checked before the password, so a locked-out guesser learns nothing from
     // trying anyway.
-    const waitMs = throttle.retryAfterMs(request.ip)
-    if (waitMs > 0) {
-      const seconds = Math.ceil(waitMs / 1000)
+    const seconds = throttled(request)
+    if (seconds > 0) {
       return reply
         .status(429)
         .header('retry-after', String(seconds))
@@ -214,6 +243,47 @@ export async function registerAuth(app: FastifyInstance, { config, logger, setti
     const sessionId = sessionIdFrom(request)
     if (sessionId && sessions.delete(sessionId)) saveSessions()
     return reply.clearCookie(SESSION_COOKIE, { path: '/' }).send({ ok: true })
+  })
+
+  /**
+   * Pairs a device (the iOS app) and hands it a bearer token. Needs the
+   * password when one is set, and is throttled exactly like signing in; with
+   * no password it pairs straight away, as the UI is open anyway.
+   */
+  app.post('/api/devices/pair', async (request, reply) => {
+    const seconds = throttled(request)
+    if (seconds > 0) {
+      return reply
+        .status(429)
+        .header('retry-after', String(seconds))
+        .send({ error: 'too_many_attempts', message: 'Too many attempts. Try again later.' })
+    }
+
+    const body = pairDeviceRequestSchema.parse(request.body)
+    if (enabled) {
+      const ok =
+        passwordHash && body.password ? await argon2.verify(passwordHash, body.password) : false
+      if (!ok) {
+        throttle.recordFailure(request.ip)
+        logger.warn({ ip: request.ip }, 'failed device pairing')
+        return reply.status(401).send({ error: 'unauthorized', message: 'Incorrect password' })
+      }
+      throttle.recordSuccess(request.ip)
+    }
+
+    const paired = devices.pair(body.name)
+    logger.info({ deviceId: paired.deviceId, name: body.name }, 'paired a device')
+    return paired
+  })
+
+  app.get('/api/devices', async () => ({ devices: devices.list() }))
+
+  app.delete('/api/devices/:id', async (request, reply) => {
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+    if (!devices.revoke(id)) {
+      return reply.status(404).send({ error: 'not_found', message: 'No such device' })
+    }
+    return reply.status(204).send()
   })
 
   if (enabled) {

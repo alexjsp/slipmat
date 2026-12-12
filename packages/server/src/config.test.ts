@@ -24,6 +24,13 @@ describe('loadConfig', () => {
     expect(config.utilityZoneId).toBeUndefined()
   })
 
+  it('advertises over Bonjour unless told not to', () => {
+    expect(loadConfig({}).bonjour).toBe(true)
+    expect(loadConfig({ SLIPMAT_BONJOUR: '' }).bonjour).toBe(true)
+    expect(loadConfig({ SLIPMAT_BONJOUR: '0' }).bonjour).toBe(false)
+    expect(loadConfig({ SLIPMAT_BONJOUR: 'false' }).bonjour).toBe(false)
+  })
+
   it('reads an empty allowlist as no extra hosts', () => {
     expect(loadConfig({ SLIPMAT_ALLOWED_HOSTS: '' }).allowedHosts).toEqual([])
   })

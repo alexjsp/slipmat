@@ -6,8 +6,9 @@ import {
   homekitZonesSchema,
 } from '@slipmat/shared'
 import { eq } from 'drizzle-orm'
-import type { Db } from './db/index.js'
+import type { Db, DbTx } from './db/index.js'
 import { settings } from './db/schema.js'
+import { ChangeCounter } from './sync/changes.js'
 
 /** Reserved webhook token for the system-wide Pause All Music action. */
 const PAUSE_ALL_TOKEN_KEY = 'pause_all_token'
@@ -16,6 +17,9 @@ const MUTE_ALL_TOKEN_KEY = 'mute_all_token'
 const HOMEKIT_MUTE_ZONES_KEY = 'homekit_mute_zones'
 const HOMEKIT_VOLUME_ZONES_KEY = 'homekit_volume_zones'
 const BLOCKLIST_KEY = 'blocklist'
+/** When the blocklist was last written, and the change counter at the time. */
+const BLOCKLIST_UPDATED_AT_KEY = 'blocklist_updated_at'
+const BLOCKLIST_CHANGE_SEQ_KEY = 'blocklist_change_seq'
 const TIMEZONE_KEY = 'time_zone'
 const SESSION_SECRET_KEY = 'session_secret'
 const HOMEKIT_PIN_KEY = 'homekit_pin'
@@ -41,19 +45,26 @@ export function isValidTimeZone(value: string): boolean {
   }
 }
 
+/** The blocklist with what sync needs to know about its last write. */
+export type BlocklistState = {
+  rules: Blocklist
+  /** Null when it has never been written since sync existed. */
+  updatedAt: string | null
+  changeSeq: number
+}
+
 export class SettingsStore {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    private readonly changes: ChangeCounter = new ChangeCounter(db),
+  ) {}
 
   get(key: string): string | undefined {
     return this.db.select().from(settings).where(eq(settings.key, key)).get()?.value
   }
 
   set(key: string, value: string): void {
-    this.db
-      .insert(settings)
-      .values({ key, value })
-      .onConflictDoUpdate({ target: settings.key, set: { value } })
-      .run()
+    setIn(this.db, key, value)
   }
 
   /**
@@ -200,7 +211,27 @@ export class SettingsStore {
     this.set(TIMEZONE_KEY, value)
   }
 
-  setBlocklist(rules: Blocklist): void {
-    this.set(BLOCKLIST_KEY, JSON.stringify(rules))
+  /** `updatedAt` is now unless a paired device says when its copy was edited. */
+  setBlocklist(rules: Blocklist, updatedAt: string = new Date().toISOString()): void {
+    this.changes.write((tx, seq) => {
+      setIn(tx, BLOCKLIST_KEY, JSON.stringify(rules))
+      setIn(tx, BLOCKLIST_UPDATED_AT_KEY, updatedAt)
+      setIn(tx, BLOCKLIST_CHANGE_SEQ_KEY, String(seq))
+    })
   }
+
+  blocklistState(): BlocklistState {
+    return {
+      rules: this.blocklist(),
+      updatedAt: this.get(BLOCKLIST_UPDATED_AT_KEY) ?? null,
+      changeSeq: Number(this.get(BLOCKLIST_CHANGE_SEQ_KEY) ?? 0) || 0,
+    }
+  }
+}
+
+function setIn(db: Pick<DbTx, 'insert'>, key: string, value: string): void {
+  db.insert(settings)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: settings.key, set: { value } })
+    .run()
 }

@@ -104,7 +104,7 @@ Not a convenience — three things depend on it:
 - **SSDP discovery** is multicast and doesn't cross a Docker bridge network.
 - **UPnP events**: the speakers dial *back into* Slipmat's callback URL, so they need a routable
   address for it.
-- **HomeKit** (if enabled) advertises over mDNS.
+- **HomeKit** (if enabled) and the iOS app's discovery (`_slipmat._tcp`) advertise over mDNS.
 
 If discovery still can't get through, set `SLIPMAT_SEED_IP` to any one speaker's IP address —
 Slipmat finds the rest of the household from there.
@@ -121,6 +121,7 @@ See [`.env.example`](.env.example) for the full list. The ones that matter:
 | `SLIPMAT_SESSION_SECRET` | generated | Signs login sessions. Generated and stored on first run if unset. |
 | `SLIPMAT_PORT` | `5544` | |
 | `SLIPMAT_SEED_IP` | — | Discovery fallback. |
+| `SLIPMAT_BONJOUR` | `1` | Advertises `_slipmat._tcp` over mDNS so the iOS app finds the server. `0` turns it off. |
 | `SLIPMAT_HOMEKIT` | `0` | Set to `1` to enable the embedded HomeKit bridge. |
 | `SLIPMAT_HOMEKIT_PIN` | generated | Pairing code. Generated on first run if unset, and shown in Settings. |
 | `SLIPMAT_MQTT_URL` | — | Set to an `mqtt://` or `mqtts://` broker URL to publish to Home Assistant. |
