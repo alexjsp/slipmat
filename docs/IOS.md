@@ -115,7 +115,9 @@ on a real S2 speaker. Details in `ServiceItems.swift`.
 Spotify items learn their `sn` and account descriptor the same way (`serviceAccount(serviceID:)`),
 falling back to `sn=7` and the EU region. Sonos playlists are enqueued in one call as
 `file:///jffs/settings/savedqueues.rsq#<n>`, and music-library containers as
-`x-rincon-playlist:<RINCON>#<id>`; neither has been tried on real hardware yet.
+`x-rincon-playlist:<RINCON>#<id>`. The Sonos playlist form is verified on a real S2 speaker (a
+50-track playlist queued in one call); the library form is untried, as the test household has no
+local music library.
 
 ### Sync and lifecycle notes
 
