@@ -18,6 +18,15 @@ struct SearchView: View {
   var body: some View {
     NavigationStack {
       List {
+        // A row rather than a pinned inset, so it scrolls with the list instead of sliding under
+        // the search field when the list is pulled down.
+        Section {
+          TargetBanner()
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        }
+        .listSectionSpacing(.compact)
         if term.isEmpty {
           recents
         }
@@ -92,7 +101,6 @@ struct SearchView: View {
         }
       }
       .task(id: query) { await runSearch() }
-      .safeAreaInset(edge: .top, spacing: 0) { TargetBanner() }
     }
   }
 
