@@ -177,8 +177,12 @@ private struct NowPlayingContent: View {
         gap
         ProgressScrubber(group: group, duration: duration)
           .hiddenUnderPanel(controlsHidden)
+        // The scrubber's time labels already leave space under the bar, so a full gap here would
+        // look bigger than the rest.
+        Spacer(minLength: 4).frame(maxHeight: 10)
+      } else {
+        gap
       }
-      gap
       // Its own glass container: the play button's glass then fades with the rest while the volume
       // panel is open, instead of being drawn by the outer container regardless.
       GlassEffectContainer {
