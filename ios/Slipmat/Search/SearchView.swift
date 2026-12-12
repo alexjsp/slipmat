@@ -71,7 +71,9 @@ struct SearchView: View {
         }
         .onAppear { history.picked(item) }
       }
-      .searchable(text: $query, prompt: "Songs, albums, artists")
+      .searchable(
+        text: $query, placement: .navigationBarDrawer(displayMode: .always),
+        prompt: "Songs, albums, artists")
       .onSubmit(of: .search) { history.remember(search: term) }
       .overlay {
         if term.isEmpty {
