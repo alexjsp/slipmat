@@ -7,6 +7,8 @@ struct NowPlayingView: View {
   @State private var artwork: Artwork?
   @State private var showQueue = false
   @State private var showVolume = false
+  /// Ties the volume bar to the panel so one morphs into the other.
+  @Namespace private var volumeSpace
 
   var body: some View {
     let group = model.selectedGroup
@@ -18,10 +20,12 @@ struct NowPlayingView: View {
             // the controls stay on screen without scrolling on smaller phones.
             let reserved: CGFloat = 350
             let side = max(160, min(geo.size.width - 48, geo.size.height - reserved, 360))
+            // One glass container, so the volume bar's capsule can morph into the panel's card.
+            GlassEffectContainer(spacing: 0) {
             ScrollView {
               NowPlayingContent(
                 group: group, artwork: artwork, artworkSide: side, controlsHidden: showVolume,
-                openVolume: { setVolumePanel(true) })
+                volumeSpace: volumeSpace, openVolume: { setVolumePanel(true) })
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
             }
@@ -38,12 +42,12 @@ struct NowPlayingView: View {
                   Color.clear
                     .contentShape(.rect)
                     .onTapGesture { setVolumePanel(false) }
-                  VolumePanel(group: group)
+                  VolumePanel(group: group, space: volumeSpace)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
               }
+            }
             }
             .onChange(of: group.id) { showVolume = false }
           }
@@ -82,7 +86,7 @@ struct NowPlayingView: View {
   }
 
   private func setVolumePanel(_ open: Bool) {
-    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showVolume = open }
+    withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { showVolume = open }
   }
 
   private func header(_ group: SonosKit.Group?) -> some View {
@@ -127,22 +131,34 @@ private struct NowPlayingContent: View {
   var artworkSide: CGFloat
   /// The volume panel is covering the controls; keep their space but hide them.
   var controlsHidden: Bool
+  var volumeSpace: Namespace.ID
   var openVolume: () -> Void
 
   var body: some View {
     VStack(spacing: 18) {
       ArtworkHero(group: group, artwork: artwork)
         .frame(width: artworkSide, height: artworkSide)
+      // Its own glass container: the play button's glass then fades with the rest while the volume
+      // panel is open, instead of being drawn by the outer container regardless.
+      GlassEffectContainer {
       VStack(spacing: 18) {
         TrackTitle(group: group)
         if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
           ProgressScrubber(group: group, duration: duration)
         }
         TransportControls(group: group)
-        VolumeControl(group: group, open: openVolume)
+      }
       }
       .opacity(controlsHidden ? 0 : 1)
       .allowsHitTesting(!controlsHidden)
+      // Leaves the tree while the panel is open, which is what lets its glass morph into the
+      // panel's; the frame keeps the layout from jumping.
+      ZStack {
+        if !controlsHidden {
+          VolumeControl(group: group, space: volumeSpace, open: openVolume)
+        }
+      }
+      .frame(height: 56)
     }
     .padding(.top, 8)
   }
@@ -317,6 +333,7 @@ private struct TransportControls: View {
 /// panel, so a stray touch can't blast the room.
 private struct VolumeControl: View {
   var group: SonosKit.Group
+  var space: Namespace.ID
   var open: () -> Void
 
   var body: some View {
@@ -334,6 +351,7 @@ private struct VolumeControl: View {
           .frame(maxHeight: .infinity)
         }
         .frame(height: 28)
+        .matchedGeometryEffect(id: "volumeBar", in: space)
         Text("\(group.volume)")
           .font(.callout.monospacedDigit().weight(.medium))
           .frame(width: 30, alignment: .trailing)
@@ -346,6 +364,7 @@ private struct VolumeControl: View {
     }
     .buttonStyle(.plain)
     .glassEffect(.regular.interactive(), in: .capsule)
+    .glassEffectID("volume", in: space)
     .accessibilityLabel("Volume \(group.volume)\(group.muted ? ", muted" : "")")
     .accessibilityHint("Opens volume controls for each room")
   }

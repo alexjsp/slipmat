@@ -7,9 +7,12 @@ import SwiftUI
 struct VolumePanel: View {
   @Environment(AppModel.self) private var model
   var group: SonosKit.Group
+  var space: Namespace.ID
 
   private enum Row: Hashable { case group, zone(String) }
   @State private var live: Row = .group
+  /// Drives the rows' staggered entrance once the glass has started to grow.
+  @State private var revealed = false
 
   var body: some View {
     // Everything on screen at once; only a house too big for the screen scrolls inside the panel.
@@ -21,7 +24,8 @@ struct VolumePanel: View {
     .padding(.vertical, 10)
     .foregroundStyle(.white)
     .glassEffect(.regular, in: .rect(cornerRadius: 24))
-    .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
+    .glassEffectID("volume", in: space)
+    .onAppear { revealed = true }
     // Swallow taps on the panel's padding so they don't close it.
     .contentShape(.rect)
     .onTapGesture {}
@@ -31,13 +35,14 @@ struct VolumePanel: View {
     let zones = model.zones(in: group)
     return VStack(alignment: .leading, spacing: 0) {
       if zones.count > 1 {
-        ForEach(zones) { zone in
+        ForEach(Array(zones.enumerated()), id: \.element.id) { index, zone in
           VolumeRow(
             title: zone.name, volume: zone.volume, muted: zone.muted,
             isLive: live == .zone(zone.id),
             makeLive: { withAnimation(.snappy) { live = .zone(zone.id) } },
             toggleMute: { model.toggleMute(zone) },
             setVolume: { model.setZoneVolume(zone, $0) })
+          .modifier(Reveal(shown: revealed, order: zones.count - index))
         }
         Divider().overlay(.white.opacity(0.15)).padding(.vertical, 4)
         VolumeRow(
@@ -45,13 +50,14 @@ struct VolumePanel: View {
           isLive: live == .group,
           makeLive: { withAnimation(.snappy) { live = .group } },
           toggleMute: model.toggleGroupMute,
-          setVolume: model.setGroupVolume)
+          setVolume: model.setGroupVolume,
+          barSpace: space)
       } else {
         // One room: its volume is the group's, and it's always the live row.
         VolumeRow(
           title: zones.first?.name ?? "Volume", volume: group.volume, muted: group.muted,
           isLive: true, makeLive: {}, toggleMute: model.toggleGroupMute,
-          setVolume: model.setGroupVolume)
+          setVolume: model.setGroupVolume, barSpace: space)
       }
     }
   }
@@ -65,13 +71,15 @@ private struct VolumeRow: View {
   var makeLive: () -> Void
   var toggleMute: () -> Void
   var setVolume: (Int) -> Void
+  /// Set on the row the Now Playing volume bar flies into.
+  var barSpace: Namespace.ID?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(title).font(.subheadline.weight(.medium))
       VolumeLine(
         name: title, volume: volume, muted: muted, isLive: isLive, makeLive: makeLive,
-        toggleMute: toggleMute, setVolume: setVolume)
+        toggleMute: toggleMute, setVolume: setVolume, barSpace: barSpace)
     }
     .padding(.vertical, 6)
     .contentShape(.rect)
@@ -90,6 +98,7 @@ struct VolumeLine: View {
   var makeLive: () -> Void
   var toggleMute: () -> Void
   var setVolume: (Int) -> Void
+  var barSpace: Namespace.ID? = nil
 
   /// What the line shows while the user is changing it, ahead of the speaker catching up.
   @State private var pending: Int?
@@ -111,7 +120,11 @@ struct VolumeLine: View {
         .buttonStyle(.plain)
         .accessibilityLabel(muted ? "Unmute \(name)" : "Mute \(name)")
       }
-      track(shown)
+      if let barSpace {
+        track(shown).matchedGeometryEffect(id: "volumeBar", in: barSpace)
+      } else {
+        track(shown)
+      }
       Text("\(shown)")
         .font(.footnote.monospacedDigit())
         .foregroundStyle(.white.opacity(muted ? 0.4 : 0.7))
@@ -186,5 +199,18 @@ struct VolumeLine: View {
       guard !Task.isCancelled else { return }
       pending = nil
     }
+  }
+}
+
+/// Rooms rise into place one after another, bottom first, as the panel grows up from the bar.
+private struct Reveal: ViewModifier {
+  var shown: Bool
+  var order: Int
+
+  func body(content: Content) -> some View {
+    content
+      .opacity(shown ? 1 : 0)
+      .offset(y: shown ? 0 : 14)
+      .animation(.spring(response: 0.45, dampingFraction: 0.85).delay(0.08 + Double(order) * 0.035), value: shown)
   }
 }
