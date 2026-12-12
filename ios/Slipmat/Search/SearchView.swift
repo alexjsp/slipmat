@@ -4,36 +4,47 @@ import SwiftUI
 
 struct SearchView: View {
   @Environment(AppModel.self) private var model
+  @State private var history = SearchHistory.shared
   @State private var query = ""
   @State private var results = SearchResults()
   /// The term `results` (or `failure`) belong to. Until it matches what's typed, a search is pending.
   @State private var answeredTerm = ""
   @State private var failure: String?
+  /// Songs show the top few so albums and playlists are on screen straight away.
+  @State private var showAllSongs = false
+  private static let collapsedSongCount = 5
   private let catalog: any MusicCatalog = AppleMusicCatalog()
 
   var body: some View {
     NavigationStack {
       List {
-        if !results.songs.isEmpty {
+        if term.isEmpty {
+          recents
+        }
+        if !term.isEmpty, !results.songs.isEmpty {
           Section("Songs") {
-            ForEach(results.songs) { song in SongRow(song: song) }
+            let songs = showAllSongs ? results.songs : Array(results.songs.prefix(Self.collapsedSongCount))
+            ForEach(songs) { song in SongRow(song: song) }
+            if !showAllSongs && results.songs.count > Self.collapsedSongCount {
+              Button("Show More…") { withAnimation(.snappy) { showAllSongs = true } }
+            }
           }
         }
-        if !results.albums.isEmpty {
+        if !term.isEmpty, !results.albums.isEmpty {
           Section("Albums") {
             ContainerCarousel(items: results.albums, catalog: catalog)
               .listRowInsets(EdgeInsets())
               .listRowBackground(Color.clear)
           }
         }
-        if !results.playlists.isEmpty {
+        if !term.isEmpty, !results.playlists.isEmpty {
           Section("Playlists") {
             ContainerCarousel(items: results.playlists, catalog: catalog)
               .listRowInsets(EdgeInsets())
               .listRowBackground(Color.clear)
           }
         }
-        if !results.artists.isEmpty {
+        if !term.isEmpty, !results.artists.isEmpty {
           Section("Artists") {
             ForEach(results.artists) { artist in
               NavigationLink(value: artist) {
@@ -48,20 +59,27 @@ struct SearchView: View {
         }
       }
       .listStyle(.insetGrouped)
+      .scrollDismissesKeyboard(.immediately)
       .navigationTitle("Search")
       .navigationDestination(for: CatalogItem.self) { item in
-        if item.kind == .artist {
-          ArtistView(artist: item, catalog: catalog)
-        } else {
-          ContainerView(container: item, catalog: catalog)
+        Group {
+          if item.kind == .artist {
+            ArtistView(artist: item, catalog: catalog)
+          } else {
+            ContainerView(container: item, catalog: catalog)
+          }
         }
+        .onAppear { history.picked(item) }
       }
       .searchable(text: $query, prompt: "Songs, albums, artists")
+      .onSubmit(of: .search) { history.remember(search: term) }
       .overlay {
         if term.isEmpty {
-          ContentUnavailableView(
-            "Search Apple Music", systemImage: "magnifyingglass",
-            description: Text("Tap a song to play it next on \(groupName)."))
+          if history.searches.isEmpty, history.items.isEmpty {
+            ContentUnavailableView(
+              "Search Apple Music", systemImage: "magnifyingglass",
+              description: Text("Tap a song to play it next on \(groupName)."))
+          }
         } else if answeredTerm != term {
           // Typing or waiting on the catalogue: keep showing the last results, or a spinner.
           if results.isEmpty && failure == nil { ProgressView() }
@@ -77,6 +95,64 @@ struct SearchView: View {
   }
 
   private var term: String { query.trimmingCharacters(in: .whitespaces) }
+
+  /// What the empty Search screen shows: searches to rerun and things picked before.
+  @ViewBuilder private var recents: some View {
+    if !history.searches.isEmpty {
+      Section {
+        ForEach(history.searches, id: \.self) { search in
+          Button {
+            query = search
+          } label: {
+            Label {
+              Text(search).foregroundStyle(.primary)
+            } icon: {
+              Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary)
+            }
+          }
+          .tint(.primary)
+        }
+      } header: {
+        HStack {
+          Text("Recent Searches")
+          Spacer()
+          Button("Clear") { withAnimation { history.clearSearches() } }
+            .font(.subheadline)
+            .textCase(nil)
+        }
+      }
+    }
+    if !history.items.isEmpty {
+      Section {
+        ForEach(history.items) { item in
+          if item.kind == .song {
+            SongRow(song: item)
+          } else {
+            NavigationLink(value: item) {
+              HStack(spacing: 12) {
+                ArtworkImage(
+                  url: item.artworkURL, cornerRadius: item.kind == .artist ? 22 : 6,
+                  placeholderSymbol: item.kind == .artist ? "music.mic" : "music.note.list")
+                  .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(item.title).lineLimit(1)
+                  Text(item.recentKindLabel).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+              }
+            }
+          }
+        }
+      } header: {
+        HStack {
+          Text("Recently Picked")
+          Spacer()
+          Button("Clear") { withAnimation { history.clearItems() } }
+            .font(.subheadline)
+            .textCase(nil)
+        }
+      }
+    }
+  }
 
   private var groupName: String {
     model.selectedGroup.map(model.name(of:)) ?? "your speakers"
@@ -100,6 +176,8 @@ struct SearchView: View {
         results = found
         failure = nil
         answeredTerm = term
+        showAllSongs = false
+        history.activeTerm = term
       }
     } catch {
       if !Task.isCancelled {
@@ -181,6 +259,7 @@ struct SongRow: View {
   enum Placement { case next, end, now }
 
   private func queue(_ placement: Placement) {
+    SearchHistory.shared.picked(song)
     Task {
       let serial = await model.household.appleMusicAccountSerial()
       let item = song.playable(serial: serial)
@@ -315,6 +394,18 @@ struct ArtistView: View {
         albums = result.albums
       }
       loading = false
+    }
+  }
+}
+
+extension CatalogItem {
+  /// "Album · Artist", "Playlist", "Artist" for the recents list.
+  var recentKindLabel: String {
+    switch kind {
+    case .song: subtitle ?? "Song"
+    case .album: ["Album", subtitle].compactMap { $0 }.joined(separator: " · ")
+    case .playlist: ["Playlist", subtitle].compactMap { $0 }.joined(separator: " · ")
+    case .artist: "Artist"
     }
   }
 }

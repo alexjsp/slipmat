@@ -3,8 +3,8 @@ import MusicKit
 
 /// One Apple Music catalogue result. Ids are catalogue ids, which is what Sonos' Apple Music
 /// service (sid 204) addresses tracks, albums and playlists by.
-struct CatalogItem: Identifiable, Hashable, Sendable {
-  enum Kind: String, Sendable { case song, album, playlist, artist }
+struct CatalogItem: Identifiable, Hashable, Sendable, Codable {
+  enum Kind: String, Sendable, Codable { case song, album, playlist, artist }
   var kind: Kind
   var catalogID: String
   var title: String
