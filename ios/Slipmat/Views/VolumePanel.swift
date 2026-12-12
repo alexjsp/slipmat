@@ -1,0 +1,161 @@
+import SonosKit
+import SwiftUI
+
+/// Per-room and group volume, modelled on Sonos's own: one row is live at a time, with − and +
+/// and a draggable thumb. Touching any other row only makes it the live one, so nothing changes
+/// volume by accident.
+struct VolumePanel: View {
+  @Environment(AppModel.self) private var model
+  var group: SonosKit.Group
+
+  private enum Row: Hashable { case group, zone(String) }
+  @State private var live: Row = .group
+
+  var body: some View {
+    let zones = model.zones(in: group)
+    VStack(alignment: .leading, spacing: 0) {
+      if zones.count > 1 {
+        ForEach(zones) { zone in
+          VolumeRow(
+            title: zone.name, volume: zone.volume, muted: zone.muted,
+            isLive: live == .zone(zone.id),
+            makeLive: { withAnimation(.snappy) { live = .zone(zone.id) } },
+            toggleMute: { model.toggleMute(zone) },
+            setVolume: { model.setZoneVolume(zone, $0) })
+        }
+        Divider().overlay(.white.opacity(0.15)).padding(.vertical, 4)
+        VolumeRow(
+          title: "Group", volume: group.volume, muted: group.muted,
+          isLive: live == .group,
+          makeLive: { withAnimation(.snappy) { live = .group } },
+          toggleMute: model.toggleGroupMute,
+          setVolume: model.setGroupVolume)
+      } else {
+        // One room: its volume is the group's, and it's always the live row.
+        VolumeRow(
+          title: zones.first?.name ?? "Volume", volume: group.volume, muted: group.muted,
+          isLive: true, makeLive: {}, toggleMute: model.toggleGroupMute,
+          setVolume: model.setGroupVolume)
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .foregroundStyle(.white)
+    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+    // Swallow taps on the panel's padding so they don't close it.
+    .contentShape(.rect)
+    .onTapGesture {}
+  }
+}
+
+private struct VolumeRow: View {
+  var title: String
+  var volume: Int
+  var muted: Bool
+  var isLive: Bool
+  var makeLive: () -> Void
+  var toggleMute: () -> Void
+  var setVolume: (Int) -> Void
+
+  /// What the row shows while the user is changing it, ahead of the speaker catching up.
+  @State private var pending: Int?
+  @State private var dragStart: Int?
+  @State private var settle: Task<Void, Never>?
+
+  var body: some View {
+    let shown = pending ?? volume
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(.subheadline.weight(.medium))
+      HStack(spacing: 12) {
+        if isLive {
+          stepButton("minus", label: "Volume down") { change(to: shown - 1) }
+        } else {
+          Button(action: toggleMute) {
+            Image(systemName: muted ? "speaker.slash.fill" : "speaker.fill")
+              .font(.footnote)
+              .frame(width: 32, height: 32)
+              .contentShape(.rect)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(muted ? "Unmute \(title)" : "Mute \(title)")
+        }
+        track(shown)
+        Text("\(shown)")
+          .font(.footnote.monospacedDigit())
+          .foregroundStyle(.white.opacity(muted ? 0.4 : 0.7))
+          .frame(width: 26, alignment: .trailing)
+        if isLive {
+          stepButton("plus", label: "Volume up") { change(to: shown + 1) }
+        }
+      }
+    }
+    .padding(.vertical, 6)
+    .contentShape(.rect)
+    .onTapGesture { if !isLive { makeLive() } }
+    .sensoryFeedback(.selection, trigger: shown) { _, _ in isLive }
+    .accessibilityElement(children: .contain)
+    .accessibilityAdjustableAction { direction in
+      change(to: shown + (direction == .increment ? 1 : -1))
+    }
+  }
+
+  private func track(_ shown: Int) -> some View {
+    GeometryReader { geo in
+      let fraction = CGFloat(shown) / 100
+      let height: CGFloat = isLive ? 14 : 6
+      let thumbWidth: CGFloat = 40
+      ZStack(alignment: .leading) {
+        Capsule().fill(.white.opacity(0.18)).frame(height: height)
+        Capsule().fill(.white.opacity(muted ? 0.35 : (isLive ? 0.9 : 0.8)))
+          .frame(width: max(height, geo.size.width * fraction), height: height)
+        if isLive {
+          Capsule().fill(.white)
+            .frame(width: thumbWidth, height: 26)
+            .shadow(color: .black.opacity(0.25), radius: 4, y: 1)
+            .offset(x: min(geo.size.width - thumbWidth, max(0, geo.size.width * fraction - thumbWidth / 2)))
+        }
+      }
+      .frame(maxHeight: .infinity)
+      .contentShape(.rect)
+      // Relative drag on the live row only: the thumb follows the finger from wherever it was, so
+      // putting a finger down never jumps the volume.
+      .gesture(
+        DragGesture(minimumDistance: 3)
+          .onChanged { drag in
+            guard isLive else { return }
+            let start = dragStart ?? shown
+            dragStart = start
+            change(to: start + Int((drag.translation.width / geo.size.width * 100).rounded()))
+          }
+          .onEnded { _ in dragStart = nil },
+        including: isLive ? .all : .subviews)
+    }
+    .frame(height: 30)
+  }
+
+  private func stepButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.body.weight(.semibold))
+        .frame(width: 32, height: 32)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .buttonRepeatBehavior(.enabled)
+    .accessibilityLabel(label)
+  }
+
+  private func change(to value: Int) {
+    let clamped = min(100, max(0, value))
+    guard clamped != (pending ?? volume) else { return }
+    pending = clamped
+    setVolume(clamped)
+    // Hand the display back to the speaker's reported volume once the user stops.
+    settle?.cancel()
+    settle = Task {
+      try? await Task.sleep(for: .seconds(1.2))
+      guard !Task.isCancelled else { return }
+      pending = nil
+    }
+  }
+}

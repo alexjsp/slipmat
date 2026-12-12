@@ -104,19 +104,39 @@ private struct NowPlayingContent: View {
   var artwork: Artwork?
   var artworkSide: CGFloat
   @Binding var showQueue: Bool
+  @State private var showVolume = false
 
   var body: some View {
     VStack(spacing: 18) {
       ArtworkHero(group: group, artwork: artwork)
         .frame(width: artworkSide, height: artworkSide)
-      TrackTitle(group: group)
-      if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
-        ProgressScrubber(group: group, duration: duration)
+      if showVolume {
+        VolumePanel(group: group)
+          .transition(.asymmetric(
+            insertion: .move(edge: .bottom).combined(with: .opacity),
+            removal: .opacity))
+      } else {
+        Group {
+          TrackTitle(group: group)
+          if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
+            ProgressScrubber(group: group, duration: duration)
+          }
+          TransportControls(group: group)
+          VolumeControl(group: group) {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showVolume = true }
+          }
+        }
+        .transition(.opacity)
       }
-      TransportControls(group: group)
-      VolumeControl(group: group)
     }
     .padding(.top, 8)
+    // A tap anywhere outside the panel's own controls puts the player back.
+    .contentShape(.rect)
+    .onTapGesture {
+      guard showVolume else { return }
+      withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showVolume = false }
+    }
+    .onChange(of: group.id) { showVolume = false }
   }
 }
 
@@ -285,51 +305,41 @@ private struct TransportControls: View {
   }
 }
 
+/// The group volume at a glance. It doesn't change anything itself: tapping it opens the volume
+/// panel, so a stray touch can't blast the room.
 private struct VolumeControl: View {
-  @Environment(AppModel.self) private var model
   var group: SonosKit.Group
-  @State private var dragging: Double?
+  var open: () -> Void
 
   var body: some View {
-    let volume = dragging ?? Double(group.volume)
-    HStack(spacing: 14) {
-      Button(action: model.toggleGroupMute) {
+    Button(action: open) {
+      HStack(spacing: 14) {
         Image(systemName: group.muted ? "speaker.slash.fill" : "speaker.fill")
           .frame(width: 24)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(group.muted ? "Unmute" : "Mute")
-      GlassSlider(
-        value: Binding(
-          get: { volume / 100 },
-          set: { new in
-            let v = (new * 100).rounded()
-            if Int(v) != Int(dragging ?? -1) { model.setGroupVolume(Int(v)) }
-            dragging = v
-          }),
-        height: 10, expandedHeight: 18,
-        onEnded: {
-          Task {
-            try? await Task.sleep(for: .milliseconds(800))
-            dragging = nil
+        GeometryReader { geo in
+          ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.18))
+            Capsule().fill(.white.opacity(group.muted ? 0.4 : 1))
+              .frame(width: max(10, geo.size.width * Double(group.volume) / 100))
           }
+          .frame(height: 10)
+          .frame(maxHeight: .infinity)
         }
-      )
-      .accessibilityLabel("Volume")
-      .accessibilityValue("\(Int(volume))")
-      .accessibilityAdjustableAction { direction in
-        let step = direction == .increment ? 5 : -5
-        model.setGroupVolume(max(0, min(100, group.volume + step)))
+        .frame(height: 28)
+        Text("\(group.volume)")
+          .font(.callout.monospacedDigit().weight(.medium))
+          .frame(width: 30, alignment: .trailing)
+          .foregroundStyle(.white.opacity(0.8))
       }
-      Text("\(Int(volume))")
-        .font(.callout.monospacedDigit().weight(.medium))
-        .frame(width: 30, alignment: .trailing)
-        .foregroundStyle(.white.opacity(0.8))
+      .foregroundStyle(.white)
+      .padding(.horizontal, 18)
+      .padding(.vertical, 14)
+      .contentShape(.capsule)
     }
-    .foregroundStyle(.white)
-    .padding(.horizontal, 18)
-    .padding(.vertical, 14)
-    .glassEffect(.regular, in: .capsule)
+    .buttonStyle(.plain)
+    .glassEffect(.regular.interactive(), in: .capsule)
+    .accessibilityLabel("Volume \(group.volume)\(group.muted ? ", muted" : "")")
+    .accessibilityHint("Opens volume controls for each room")
   }
 }
 
