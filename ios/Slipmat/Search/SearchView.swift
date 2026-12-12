@@ -236,12 +236,14 @@ struct SongRow: View {
         }
         Spacer()
         Image(systemName: "text.line.first.and.arrowtriangle.forward")
-          .foregroundStyle(.tint)
+          .foregroundStyle(Color.accentColor)
           .symbolEffect(.bounce, value: tapped)
       }
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
+    // The list's own button style, for the grey highlight while the row is held, but not its
+    // accent-coloured text.
+    .tint(.primary)
     .contextMenu {
       Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue(.next) }
       Button("Add to End of Queue", systemImage: "text.line.last.and.arrowtriangle.forward") { queue(.end) }
