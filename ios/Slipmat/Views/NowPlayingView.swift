@@ -116,7 +116,7 @@ struct NowPlayingView: View {
   }
 
   private func setVolumePanel(_ open: Bool) {
-    withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { showVolume = open }
+    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showVolume = open }
   }
 
   private func header(_ group: SonosKit.Group?) -> some View {

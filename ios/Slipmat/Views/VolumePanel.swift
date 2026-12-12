@@ -211,6 +211,6 @@ private struct Reveal: ViewModifier {
     content
       .opacity(shown ? 1 : 0)
       .offset(y: shown ? 0 : 14)
-      .animation(.spring(response: 0.45, dampingFraction: 0.85).delay(0.08 + Double(order) * 0.035), value: shown)
+      .animation(.spring(response: 0.3, dampingFraction: 0.88).delay(0.03 + Double(order) * 0.02), value: shown)
   }
 }
