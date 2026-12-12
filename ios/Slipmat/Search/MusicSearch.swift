@@ -43,9 +43,21 @@ struct AppleMusicCatalog: MusicCatalog {
     get async { !musicKitFailed ? await MusicKitCatalog.isUsable : false }
   }
 
-  @MainActor private static func attempt<T>(_ work: () async throws -> T) async -> T? {
+  /// Runs `work` on MusicKit, or returns nil to use the iTunes catalogue instead. A cancelled
+  /// search (the user typed again) is passed on as a cancellation, never counted as a failure, and
+  /// a network blip falls back for that one request only. Anything else means MusicKit itself
+  /// can't work here, so it's skipped from then on.
+  @MainActor private static func attempt<T>(_ work: () async throws -> T) async throws -> T? {
     guard await useMusicKit else { return nil }
-    do { return try await work() } catch {
+    do {
+      return try await work()
+    } catch {
+      if Task.isCancelled || error is CancellationError { throw CancellationError() }
+      if let urlError = error as? URLError {
+        if urlError.code == .cancelled { throw CancellationError() }
+        print("[search] MusicKit request failed, using the iTunes catalogue this time: \(error)")
+        return nil
+      }
       print("[search] MusicKit failed, using the iTunes catalogue from now on: \(error)")
       musicKitFailed = true
       return nil
@@ -53,17 +65,17 @@ struct AppleMusicCatalog: MusicCatalog {
   }
 
   func search(_ term: String) async throws -> SearchResults {
-    if let results = await Self.attempt({ try await MusicKitCatalog().search(term) }) { return results }
+    if let results = try await Self.attempt({ try await MusicKitCatalog().search(term) }) { return results }
     return try await ITunesCatalog().search(term)
   }
 
   func tracks(of container: CatalogItem) async throws -> [CatalogItem] {
-    if let tracks = await Self.attempt({ try await MusicKitCatalog().tracks(of: container) }) { return tracks }
+    if let tracks = try await Self.attempt({ try await MusicKitCatalog().tracks(of: container) }) { return tracks }
     return try await ITunesCatalog().tracks(of: container)
   }
 
   func artist(_ artist: CatalogItem) async throws -> (songs: [CatalogItem], albums: [CatalogItem]) {
-    if let result = await Self.attempt({ try await MusicKitCatalog().artist(artist) }) { return result }
+    if let result = try await Self.attempt({ try await MusicKitCatalog().artist(artist) }) { return result }
     return try await ITunesCatalog().artist(artist)
   }
 }
