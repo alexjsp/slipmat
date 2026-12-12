@@ -7,6 +7,10 @@ struct NowPlayingView: View {
   @State private var artwork: Artwork?
   @State private var showQueue = false
   @State private var showVolume = false
+  /// False for a moment after the screen comes into view. Whatever changed while it was hidden
+  /// (a new track, its artwork) is then shown as it is, not faded in as if it just happened.
+  @State private var settled = false
+  @Environment(\.scenePhase) private var scenePhase
   /// Ties the volume bar to the panel so one morphs into the other.
   @Namespace private var volumeSpace
 
@@ -62,6 +66,24 @@ struct NowPlayingView: View {
     .environment(\.colorScheme, .dark)
     // The backdrop is always dark, so a light tab bar over it reads poorly.
     .toolbarColorScheme(.dark, for: .tabBar)
+    .transaction { transaction in
+      if !settled {
+        transaction.animation = nil
+        transaction.disablesAnimations = true
+      }
+    }
+    .onAppear {
+      // Before the first frame, so the old track's artwork never shows.
+      if let url = group?.currentTrack?.artURL, let hit = ArtworkCache.shared.cached(url) {
+        artwork = hit
+      }
+      settle()
+    }
+    .onDisappear { settled = false }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .background { settled = false }
+      if phase == .active, !settled { settle() }
+    }
     .task(id: group?.currentTrack?.artURL) {
       guard let url = group?.currentTrack?.artURL else {
         withAnimation { artwork = nil }
@@ -82,6 +104,14 @@ struct NowPlayingView: View {
         QueueSheet(groupID: group.id, cached: model.cachedQueue(for: group.id))
           .preferredColorScheme(.dark)
       }
+    }
+  }
+
+  private func settle() {
+    settled = false
+    Task {
+      try? await Task.sleep(for: .milliseconds(600))
+      settled = true
     }
   }
 

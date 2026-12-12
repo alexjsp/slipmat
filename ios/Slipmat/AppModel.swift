@@ -88,6 +88,7 @@ final class AppModel {
       for await snapshot in household.snapshots() {
         guard let self else { return }
         self.snapshot = snapshot
+        self.prefetchArtwork()
         self.chooseDefaultGroupIfNeeded()
         if snapshot.ready { HouseholdFactory.remember(household) }
       }
@@ -107,6 +108,19 @@ final class AppModel {
       selectedZoneID = nil
       showRoomPicker = !snapshot.groups.isEmpty
     }
+  }
+
+  // MARK: Artwork
+
+  private var prefetchedArtURL: URL?
+
+  /// Fetch the selected group's artwork as soon as the track changes, even with Now Playing off
+  /// screen, so coming back to it shows the new artwork at once.
+  private func prefetchArtwork() {
+    guard let url = selectedGroup?.currentTrack?.artURL, url != prefetchedArtURL else { return }
+    prefetchedArtURL = url
+    guard ArtworkCache.shared.cached(url) == nil else { return }
+    Task { _ = await ArtworkCache.shared.load(url) }
   }
 
   // MARK: Queue
