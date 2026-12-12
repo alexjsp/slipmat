@@ -25,7 +25,8 @@ struct RootView: View {
       }
     }
     .modifier(MiniPlayerAccessory(enabled: tab != .nowPlaying && model.selectedGroup != nil) { tab = .nowPlaying })
-    .sheet(isPresented: $model.showRoomPicker) { RoomsSheet() }
+    // Player sheets are dark like Now Playing, which they usually sit over.
+    .sheet(isPresented: $model.showRoomPicker) { RoomsSheet().preferredColorScheme(.dark) }
     .overlay(alignment: .top) { ToastView().padding(.top, 56) }
   }
 }

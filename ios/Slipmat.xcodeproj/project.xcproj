@@ -17,7 +17,21 @@
     },
   ],
   "files": [
-    { "kind": "folder", "path": "Slipmat", "target-membership": [ "Slipmat" ] },
+    {
+      "kind": "folder",
+      "path": "Slipmat",
+      "target-membership": [
+        "Slipmat",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "Slipmat",
+          "exclusions": [
+            "Info.plist",
+          ],
+        },
+      ],
+    },
     {
       "kind": "folder",
       "path": "SlipmatControls",
@@ -87,7 +101,7 @@
         "INFOPLIST_KEY_CFBundleDisplayName": "Slipmat",
         "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.music",
         "INFOPLIST_KEY_NSAppleMusicUsageDescription": "Slipmat searches Apple Music so you can queue songs on your Sonos speakers.",
-        "INFOPLIST_KEY_NSBonjourServices": "_sonos._tcp _slipmat._tcp",
+        "INFOPLIST_FILE": "Slipmat/Info.plist",
         "INFOPLIST_KEY_NSLocalNetworkUsageDescription": "Slipmat finds and controls the Sonos speakers and Slipmat server on your home network.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
         "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
@@ -127,7 +141,6 @@
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "SlipmatControls/Info.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "Slipmat",
-        "INFOPLIST_KEY_NSBonjourServices": "_sonos._tcp",
         "INFOPLIST_KEY_NSLocalNetworkUsageDescription": "Slipmat controls the Sonos speakers on your home network.",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",

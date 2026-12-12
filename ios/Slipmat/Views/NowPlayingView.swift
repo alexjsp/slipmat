@@ -52,7 +52,7 @@ struct NowPlayingView: View {
       withAnimation(.easeInOut(duration: 0.6)) { artwork = loaded }
     }
     .sheet(isPresented: $showQueue) {
-      if let group { QueueSheet(groupID: group.id) }
+      if let group { QueueSheet(groupID: group.id).preferredColorScheme(.dark) }
     }
   }
 

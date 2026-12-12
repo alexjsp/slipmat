@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyLists-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- An array, which the generated Info.plist's INFOPLIST_KEY_ settings can't express. Without it
+	     iOS refuses Bonjour browsing and never asks for Local Network access. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_sonos._tcp</string>
+		<string>_slipmat._tcp</string>
+	</array>
+</dict>
+</plist>
