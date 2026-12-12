@@ -66,39 +66,60 @@ private struct VolumeRow: View {
   var toggleMute: () -> Void
   var setVolume: (Int) -> Void
 
-  /// What the row shows while the user is changing it, ahead of the speaker catching up.
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).font(.subheadline.weight(.medium))
+      VolumeLine(
+        name: title, volume: volume, muted: muted, isLive: isLive, makeLive: makeLive,
+        toggleMute: toggleMute, setVolume: setVolume)
+    }
+    .padding(.vertical, 6)
+    .contentShape(.rect)
+    .onTapGesture { if !isLive { makeLive() } }
+  }
+}
+
+/// One careful volume control. Live, it has − and + and a thumb that drags relative to where it
+/// was; otherwise it's a thin bar with a mute button. Touching it never sets a level: a tap on a
+/// bar that isn't live only makes it live, and a live bar only moves when dragged.
+struct VolumeLine: View {
+  var name: String
+  var volume: Int
+  var muted: Bool
+  var isLive: Bool
+  var makeLive: () -> Void
+  var toggleMute: () -> Void
+  var setVolume: (Int) -> Void
+
+  /// What the line shows while the user is changing it, ahead of the speaker catching up.
   @State private var pending: Int?
   @State private var dragStart: Int?
   @State private var settle: Task<Void, Never>?
 
   var body: some View {
     let shown = pending ?? volume
-    VStack(alignment: .leading, spacing: 4) {
-      Text(title).font(.subheadline.weight(.medium))
-      HStack(spacing: 12) {
-        if isLive {
-          stepButton("minus", label: "Volume down") { change(to: shown - 1) }
-        } else {
-          Button(action: toggleMute) {
-            Image(systemName: muted ? "speaker.slash.fill" : "speaker.fill")
-              .font(.footnote)
-              .frame(width: 32, height: 32)
-              .contentShape(.rect)
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel(muted ? "Unmute \(title)" : "Mute \(title)")
+    HStack(spacing: 12) {
+      if isLive {
+        stepButton("minus", label: "\(name) volume down") { change(to: shown - 1) }
+      } else {
+        Button(action: toggleMute) {
+          Image(systemName: muted ? "speaker.slash.fill" : "speaker.fill")
+            .font(.footnote)
+            .frame(width: 32, height: 32)
+            .contentShape(.rect)
         }
-        track(shown)
-        Text("\(shown)")
-          .font(.footnote.monospacedDigit())
-          .foregroundStyle(.white.opacity(muted ? 0.4 : 0.7))
-          .frame(width: 26, alignment: .trailing)
-        if isLive {
-          stepButton("plus", label: "Volume up") { change(to: shown + 1) }
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(muted ? "Unmute \(name)" : "Mute \(name)")
+      }
+      track(shown)
+      Text("\(shown)")
+        .font(.footnote.monospacedDigit())
+        .foregroundStyle(.white.opacity(muted ? 0.4 : 0.7))
+        .frame(width: 26, alignment: .trailing)
+      if isLive {
+        stepButton("plus", label: "\(name) volume up") { change(to: shown + 1) }
       }
     }
-    .padding(.vertical, 6)
     .contentShape(.rect)
     .onTapGesture { if !isLive { makeLive() } }
     .sensoryFeedback(.selection, trigger: shown) { _, _ in isLive }
@@ -107,7 +128,6 @@ private struct VolumeRow: View {
       change(to: shown + (direction == .increment ? 1 : -1))
     }
   }
-
   private func track(_ shown: Int) -> some View {
     GeometryReader { geo in
       let fraction = CGFloat(shown) / 100

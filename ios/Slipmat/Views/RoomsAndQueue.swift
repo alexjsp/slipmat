@@ -4,6 +4,8 @@ import SwiftUI
 
 /// Pick which group to control, and add or drop rooms from it.
 struct RoomsSheet: View {
+  /// The room whose volume line is live; only one at a time, like the Now Playing panel.
+  @State private var liveZoneID: String?
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
 
@@ -13,7 +15,7 @@ struct RoomsSheet: View {
         if let group = model.selectedGroup {
           Section {
             ForEach(model.snapshot.zones) { zone in
-              MembershipRow(zone: zone, group: group)
+              MembershipRow(zone: zone, group: group, liveZoneID: $liveZoneID)
             }
           } header: {
             Text("Playing in")
@@ -110,7 +112,7 @@ private struct MembershipRow: View {
   @Environment(AppModel.self) private var model
   var zone: Zone
   var group: SonosKit.Group
-  @State private var dragging: Double?
+  @Binding var liveZoneID: String?
 
   var body: some View {
     let member = group.memberZoneIDs.contains(zone.id)
@@ -134,38 +136,13 @@ private struct MembershipRow: View {
       .buttonStyle(.plain)
       .disabled(zone.unreachable)
       if member {
-        HStack(spacing: 10) {
-          Button {
-            model.toggleMute(zone)
-          } label: {
-            Image(systemName: zone.muted ? "speaker.slash.fill" : "speaker.wave.1.fill")
-              .frame(width: 22)
-          }
-          .buttonStyle(.plain)
-          .foregroundStyle(.secondary)
-          Slider(
-            value: Binding(
-              get: { dragging ?? Double(zone.volume) },
-              set: { new in
-                dragging = new
-                model.setZoneVolume(zone, Int(new))
-              }),
-            in: 0...100,
-            onEditingChanged: { editing in
-              if !editing {
-                Task {
-                  try? await Task.sleep(for: .milliseconds(800))
-                  dragging = nil
-                }
-              }
-            }
-          )
-          Text("\(Int(dragging ?? Double(zone.volume)))")
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .frame(width: 26, alignment: .trailing)
-        }
-        .padding(.leading, 34)
+        VolumeLine(
+          name: zone.name, volume: zone.volume, muted: zone.muted,
+          isLive: liveZoneID == zone.id,
+          makeLive: { withAnimation(.snappy) { liveZoneID = zone.id } },
+          toggleMute: { model.toggleMute(zone) },
+          setVolume: { model.setZoneVolume(zone, $0) })
+        .padding(.leading, 26)
       }
     }
     .animation(.snappy, value: member)
