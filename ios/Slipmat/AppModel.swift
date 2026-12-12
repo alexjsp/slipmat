@@ -243,6 +243,9 @@ final class AppModel {
     var track: Track
     var number: Int
     var startedAt: Date
+    /// Tracks being skipped past: the one playing at the first press, and earlier targets when
+    /// Next is pressed again before the speaker catches up.
+    var skippedURIs: Set<String>
     var id = UUID()
   }
 
@@ -260,7 +263,12 @@ final class AppModel {
 
   private func showSkipAhead(from group: SonosKit.Group) {
     guard let next = upcomingQueueItem(after: group) else { return }
-    let skip = PendingSkip(groupID: group.id, track: next.track, number: next.position, startedAt: .now)
+    var skipped = pendingSkip?.groupID == group.id ? pendingSkip?.skippedURIs ?? [] : []
+    if let uri = snapshot.group(group.id)?.currentTrack?.uri { skipped.insert(uri) }
+    if let uri = group.currentTrack?.uri { skipped.insert(uri) }
+    let skip = PendingSkip(
+      groupID: group.id, track: next.track, number: next.position, startedAt: .now,
+      skippedURIs: skipped)
     pendingSkip = skip
     prefetchArtwork()
     // If the speaker never confirms (a track it can't play, say), go back to what it reports.
@@ -270,17 +278,17 @@ final class AppModel {
     }
   }
 
-  /// Drop the optimistic track once the speaker reports it, or anything past it.
+  /// Drop the optimistic track once the speaker reports a new track: the one expected, or another
+  /// (it skipped one it couldn't play). The track number isn't a signal, because the household
+  /// bumps it the moment Next is sent, before the speaker has changed anything.
   private func settleSkip() {
     guard let skip = pendingSkip else { return }
     guard let live = snapshot.group(skip.groupID) else {
       pendingSkip = nil
       return
     }
-    let arrived =
-      live.currentTrack?.uri == skip.track.uri
-      || (live.queueTrackNumber.map { $0 >= skip.number } ?? false)
-    if arrived { pendingSkip = nil }
+    guard let uri = live.currentTrack?.uri else { return }
+    if uri == skip.track.uri || !skip.skippedURIs.contains(uri) { pendingSkip = nil }
   }
 
   func previous() {
