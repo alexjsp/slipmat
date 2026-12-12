@@ -107,6 +107,7 @@ final class AppModel {
           self.showingRememberedState = false
         }
         self.snapshot = snapshot
+        self.settleSkip()
         self.prefetchArtwork()
         self.chooseDefaultGroupIfNeeded()
         if snapshot.ready { HouseholdFactory.remember(household) }
@@ -131,15 +132,22 @@ final class AppModel {
 
   // MARK: Artwork
 
-  private var prefetchedArtURL: URL?
+  private var prefetchedArtURLs: Set<URL> = []
 
   /// Fetch the selected group's artwork as soon as the track changes, even with Now Playing off
   /// screen, so coming back to it shows the new artwork at once.
   private func prefetchArtwork() {
-    guard let url = selectedGroup?.currentTrack?.artURL, url != prefetchedArtURL else { return }
-    prefetchedArtURL = url
-    guard ArtworkCache.shared.cached(url) == nil else { return }
-    Task { _ = await ArtworkCache.shared.load(url) }
+    guard let group = selectedGroup else { return }
+    // The next track's too, so an optimistic skip shows its artwork at once.
+    let upcoming = upcomingQueueItem(after: group)?.track.artURL
+    for url in [group.currentTrack?.artURL, upcoming].compactMap(\.self)
+    where ArtworkCache.shared.cached(url) == nil && !prefetchedArtURLs.contains(url) {
+      prefetchedArtURLs.insert(url)
+      Task {
+        _ = await ArtworkCache.shared.load(url)
+        prefetchedArtURLs.remove(url)
+      }
+    }
   }
 
   // MARK: Queue
@@ -160,6 +168,7 @@ final class AppModel {
   func storeQueue(_ items: [QueueItem], for groupID: String) {
     queue = items
     queueGroupID = groupID
+    prefetchArtwork()
   }
 
   func cachedQueue(for groupID: String) -> [QueueItem]? {
@@ -169,8 +178,14 @@ final class AppModel {
   // MARK: Selection
 
   var selectedGroup: SonosKit.Group? {
-    guard let selectedZoneID else { return nil }
-    return snapshot.group(containing: selectedZoneID)
+    guard let selectedZoneID, var group = snapshot.group(containing: selectedZoneID) else { return nil }
+    if let skip = pendingSkip, skip.groupID == group.id {
+      group.currentTrack = skip.track
+      group.queueTrackNumber = skip.number
+      group.position = 0
+      group.positionUpdatedAt = skip.startedAt
+    }
+    return group
   }
 
   func select(group: SonosKit.Group) {
@@ -210,12 +225,68 @@ final class AppModel {
   func next() {
     guard let group = selectedGroup else { return }
     touched(group)
-    perform(haptic: true) { [household] in try await household.next(group: group.id) }
+    showSkipAhead(from: group)
+    Haptics.tap()
+    Task { [household] in
+      do { try await household.next(group: group.id) } catch {
+        pendingSkip = nil
+        show(error)
+      }
+    }
+  }
+
+  // MARK: Optimistic skip
+
+  /// The track Next is heading for, shown before the speaker gets there.
+  private struct PendingSkip {
+    var groupID: String
+    var track: Track
+    var number: Int
+    var startedAt: Date
+    var id = UUID()
+  }
+
+  private var pendingSkip: PendingSkip?
+
+  /// The queue entry after the one showing, when it's knowable: in order, from the queue already
+  /// loaded for this group. Shuffle picks for itself, so that waits for the speaker.
+  private func upcomingQueueItem(after group: SonosKit.Group) -> QueueItem? {
+    guard group.playbackKind == .queue, !group.playMode.isShuffled,
+      let number = group.queueTrackNumber, let queue = cachedQueue(for: group.id), !queue.isEmpty
+    else { return nil }
+    if let next = queue.first(where: { $0.position == number + 1 }) { return next }
+    return group.playMode.repeatMode == .all ? queue.first { $0.position == 1 } : nil
+  }
+
+  private func showSkipAhead(from group: SonosKit.Group) {
+    guard let next = upcomingQueueItem(after: group) else { return }
+    let skip = PendingSkip(groupID: group.id, track: next.track, number: next.position, startedAt: .now)
+    pendingSkip = skip
+    prefetchArtwork()
+    // If the speaker never confirms (a track it can't play, say), go back to what it reports.
+    Task {
+      try? await Task.sleep(for: .seconds(4))
+      if pendingSkip?.id == skip.id { pendingSkip = nil }
+    }
+  }
+
+  /// Drop the optimistic track once the speaker reports it, or anything past it.
+  private func settleSkip() {
+    guard let skip = pendingSkip else { return }
+    guard let live = snapshot.group(skip.groupID) else {
+      pendingSkip = nil
+      return
+    }
+    let arrived =
+      live.currentTrack?.uri == skip.track.uri
+      || (live.queueTrackNumber.map { $0 >= skip.number } ?? false)
+    if arrived { pendingSkip = nil }
   }
 
   func previous() {
     guard let group = selectedGroup else { return }
     touched(group)
+    pendingSkip = nil
     perform(haptic: true) { [household] in try await household.previous(group: group.id) }
   }
 
