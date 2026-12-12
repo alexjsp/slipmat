@@ -179,6 +179,7 @@ struct QueueSheet: View {
   var groupID: String
   @State private var items: [QueueItem] = []
   @State private var loading = true
+  @State private var editMode: EditMode = .inactive
 
   var body: some View {
     let current = model.snapshot.group(groupID)?.queueTrackNumber
@@ -213,6 +214,7 @@ struct QueueSheet: View {
         .onMove(perform: move)
       }
       .listStyle(.plain)
+      .environment(\.editMode, $editMode)
       .onChange(of: items.isEmpty) {
         // Open with the playing track near the top rather than at track 1.
         if let current { proxy.scrollTo(current, anchor: .top) }
@@ -230,9 +232,19 @@ struct QueueSheet: View {
       .navigationTitle("Up Next")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .topBarLeading) { EditButton() }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done", systemImage: "checkmark") { dismiss() }
+        // One button at a time: close and Edit normally, a single Done while editing.
+        if editMode.isEditing {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done", systemImage: "checkmark") { withAnimation { editMode = .inactive } }
+          }
+        } else {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(role: .close) { dismiss() }
+          }
+          ToolbarItem(placement: .primaryAction) {
+            Button("Edit") { withAnimation { editMode = .active } }
+              .disabled(items.isEmpty)
+          }
         }
       }
       .task(id: model.snapshot.group(groupID)?.currentTrack?.uri) { await reload() }
