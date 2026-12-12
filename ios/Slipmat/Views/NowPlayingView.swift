@@ -20,10 +20,11 @@ struct NowPlayingView: View {
         header(group)
         if let group {
           GeometryReader { geo in
-            // Everything below the artwork is fixed height, so the artwork takes what's left and
-            // the controls stay on screen without scrolling on smaller phones.
-            let reserved: CGFloat = 350
-            let side = max(160, min(geo.size.width - 48, geo.size.height - reserved, 360))
+            // The controls below the artwork need about this much, gaps included; the artwork takes
+            // what's left up to the full width, and any spare height is shared out evenly between
+            // the gaps (see NowPlayingContent) rather than pooling at the bottom.
+            let reserved: CGFloat = 330
+            let side = max(160, min(geo.size.width - 48, geo.size.height - reserved))
             // One glass container, so the volume bar's capsule can morph into the panel's card.
             GlassEffectContainer(spacing: 0) {
             ScrollView {
@@ -31,7 +32,7 @@ struct NowPlayingView: View {
                 group: group, artwork: artwork, artworkSide: side, controlsHidden: showVolume,
                 volumeSpace: volumeSpace, openVolume: { setVolumePanel(true) })
                 .padding(.horizontal, 24)
-                .padding(.bottom, 24)
+                .frame(minHeight: geo.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
             // The artwork backdrop is the whole screen: a frosted edge under the header, or the
@@ -165,22 +166,26 @@ private struct NowPlayingContent: View {
   var openVolume: () -> Void
 
   var body: some View {
-    VStack(spacing: 18) {
+    // Equal flexible gaps between every piece, so the layout breathes the same on any height.
+    VStack(spacing: 0) {
       ArtworkHero(group: group, artwork: artwork)
         .frame(width: artworkSide, height: artworkSide)
+      gap
+      TrackTitle(group: group)
+        .hiddenUnderPanel(controlsHidden)
+      if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
+        gap
+        ProgressScrubber(group: group, duration: duration)
+          .hiddenUnderPanel(controlsHidden)
+      }
+      gap
       // Its own glass container: the play button's glass then fades with the rest while the volume
       // panel is open, instead of being drawn by the outer container regardless.
       GlassEffectContainer {
-      VStack(spacing: 18) {
-        TrackTitle(group: group)
-        if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
-          ProgressScrubber(group: group, duration: duration)
-        }
         TransportControls(group: group)
       }
-      }
-      .opacity(controlsHidden ? 0 : 1)
-      .allowsHitTesting(!controlsHidden)
+      .hiddenUnderPanel(controlsHidden)
+      gap
       // Leaves the tree while the panel is open, which is what lets its glass morph into the
       // panel's; the frame keeps the layout from jumping.
       ZStack {
@@ -191,6 +196,18 @@ private struct NowPlayingContent: View {
       .frame(height: 56)
     }
     .padding(.top, 8)
+    .padding(.bottom, 16)
+  }
+}
+
+extension NowPlayingContent {
+  fileprivate var gap: some View { Spacer(minLength: 16) }
+}
+
+extension View {
+  /// Keeps the view's space while the volume panel covers it.
+  fileprivate func hiddenUnderPanel(_ hidden: Bool) -> some View {
+    opacity(hidden ? 0 : 1).allowsHitTesting(!hidden)
   }
 }
 
