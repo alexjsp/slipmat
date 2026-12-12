@@ -343,6 +343,7 @@ private struct TransportControls: View {
           .foregroundStyle(group.playMode.isShuffled ? .white : .white.opacity(0.45))
       }
       .disabled(!canSkip)
+      .contextMenu { playModeMenu }
       .accessibilityLabel("Shuffle")
       Spacer()
       Button(action: model.previous) {
@@ -373,12 +374,32 @@ private struct TransportControls: View {
           .foregroundStyle(group.playMode.repeatMode == .off ? .white.opacity(0.45) : .white)
       }
       .disabled(!canSkip)
+      .contextMenu { playModeMenu }
       .accessibilityLabel("Repeat")
     }
     .font(.title3.weight(.semibold))
     .buttonStyle(.plain)
     .foregroundStyle(.white)
     .padding(.horizontal, 4)
+  }
+
+  /// Held shuffle or repeat: every play mode, including crossfade, which has no button of its own.
+  @ViewBuilder private var playModeMenu: some View {
+    Toggle(
+      "Shuffle", systemImage: "shuffle",
+      isOn: Binding(get: { group.playMode.isShuffled }, set: { _ in model.toggleShuffle() }))
+    Picker(
+      "Repeat", systemImage: "repeat",
+      selection: Binding(get: { group.playMode.repeatMode }, set: { model.setRepeat($0) })
+    ) {
+      Text("Off").tag(RepeatMode.off)
+      Text("All").tag(RepeatMode.all)
+      Text("One").tag(RepeatMode.one)
+    }
+    .pickerStyle(.menu)
+    Toggle(
+      "Crossfade", systemImage: "arrow.triangle.merge",
+      isOn: Binding(get: { group.crossfade }, set: { _ in model.toggleCrossfade() }))
   }
 }
 

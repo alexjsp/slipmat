@@ -309,6 +309,18 @@ final class AppModel {
     perform(haptic: true) { [household] in try await household.setPlayMode(group: group.id, mode) }
   }
 
+  func setRepeat(_ repeatMode: RepeatMode) {
+    guard let group = selectedGroup else { return }
+    let mode = PlayMode(shuffle: group.playMode.isShuffled, repeat: repeatMode)
+    perform(haptic: true) { [household] in try await household.setPlayMode(group: group.id, mode) }
+  }
+
+  func toggleCrossfade() {
+    guard let group = selectedGroup else { return }
+    let on = !group.crossfade
+    perform(haptic: true) { [household] in try await household.setCrossfade(group: group.id, on) }
+  }
+
   func cycleRepeat() {
     guard let group = selectedGroup else { return }
     let next: RepeatMode =
