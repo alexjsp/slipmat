@@ -297,6 +297,16 @@ private let kitchenURL = URL(string: "http://10.10.10.20:1400")!
     #expect(SonosURIs.accountSerial(in: "x-rincon-cpcontainer:1006206cplaylist%3apl.1?sid=204&amp;flags=8300&amp;sn=5", serviceID: 204) == 5)
   }
 
+  @Test func appleMusicSong() {
+    #expect(SonosURIs.appleMusicSong(in: "x-sonos-http:song%3a611171963.mp4?sid=204&flags=8232&sn=2") == .catalog("611171963"))
+    #expect(SonosURIs.appleMusicSong(in: "x-sonosapi-hls-static:song%3a611171963?sid=204&flags=8232&sn=1") == .catalog("611171963"))
+    #expect(
+      SonosURIs.appleMusicSong(in: "x-sonos-http:librarytrack%3ai.zQD3PcXGxK0.mp4?sid=204&amp;flags=8232&amp;sn=2")
+        == .library("i.zQD3PcXGxK0"))
+    #expect(SonosURIs.appleMusicSong(in: "x-sonos-spotify:spotify%3atrack%3a1?sid=12&flags=8224&sn=3") == nil)
+    #expect(SonosURIs.appleMusicSong(in: "x-file-cifs://nas/music/song:1.mp3") == nil)
+  }
+
   @Test func containerURIs() {
     #expect(SonosURIs.savedQueueURI(objectID: "SQ:12") == "file:///jffs/settings/savedqueues.rsq#12")
     #expect(SonosURIs.savedQueueURI(objectID: "SQ:") == nil)

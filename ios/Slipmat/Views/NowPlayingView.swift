@@ -6,6 +6,7 @@ struct NowPlayingView: View {
   @Environment(AppModel.self) private var model
   @State private var artwork: Artwork?
   @State private var showQueue = false
+  @State private var showLyrics = false
   @State private var showVolume = false
   /// False for a moment after the screen comes into view. Whatever changed while it was hidden
   /// (a new track, its artwork) is then shown as it is, not faded in as if it just happened.
@@ -100,6 +101,12 @@ struct NowPlayingView: View {
     // Keep Up Next current while this screen is showing: a new group, track or source is when the
     // queue is most likely to have changed under us.
     .task(id: QueueRefreshKey(group: group)) { await model.refreshQueue() }
+    .sheet(isPresented: $showLyrics) {
+      LyricsSheet(artwork: artwork).preferredColorScheme(.dark)
+    }
+    .onChange(of: group?.hasSong) { _, hasSong in
+      if hasSong != true { showLyrics = false }
+    }
     .sheet(isPresented: $showQueue) {
       if let group {
         QueueSheet(groupID: group.id, cached: model.cachedQueue(for: group.id))
@@ -141,6 +148,16 @@ struct NowPlayingView: View {
       // Not while the app is still working out which group to show at launch.
       .opacity(group == nil && !model.choseDefaultGroup ? 0 : 1)
       Spacer()
+      if let group, group.hasSong {
+        Button {
+          showLyrics = true
+        } label: {
+          Image(systemName: "quote.bubble").font(.headline).frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Lyrics")
+      }
       if group?.playbackKind == .queue || group?.playbackKind == .idle {
         Button {
           showQueue = true
@@ -257,11 +274,23 @@ private struct TrackTitle: View {
 
   var body: some View {
     VStack(spacing: 6) {
-      Text(title)
-        .font(.title2.weight(.bold))
-        .lineLimit(2)
-        .multilineTextAlignment(.center)
-        .contentTransition(.opacity)
+      // The star sits beside the title, with the same width kept clear on the other side so the
+      // title stays centred.
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Color.clear.frame(width: 36, height: 1)
+        Text(title)
+          .font(.title2.weight(.bold))
+          .lineLimit(2)
+          .multilineTextAlignment(.center)
+          .contentTransition(.opacity)
+          .frame(maxWidth: .infinity)
+        ZStack {
+          if let song = group.currentTrack.flatMap({ SonosURIs.appleMusicSong(in: $0.uri) }) {
+            FavoriteButton(song: song)
+          }
+        }
+        .frame(width: 36)
+      }
       if let subtitle {
         Text(subtitle)
           .font(.body)
@@ -529,5 +558,54 @@ private struct QueueRefreshKey: Hashable {
     trackURI = group?.currentTrack?.uri
     trackNumber = group?.queueTrackNumber
     kind = group?.playbackKind
+  }
+}
+
+extension SonosKit.Group {
+  /// A track with a title and artist: something lyrics can be looked up for.
+  var hasSong: Bool {
+    playbackKind != .tv && playbackKind != .lineIn && currentTrack?.title != nil
+      && currentTrack?.artist != nil
+  }
+}
+
+/// A star for the Apple Music song playing: fills when it's a favourite in the user's library.
+private struct FavoriteButton: View {
+  @Environment(AppModel.self) private var model
+  var song: AppleMusicSongID
+  @State private var favorite: Bool?
+  @State private var saving = false
+
+  var body: some View {
+    Button(action: toggle) {
+      Image(systemName: favorite == true ? "star.fill" : "star")
+        .font(.title3.weight(.semibold))
+        .foregroundStyle(.white.opacity(favorite == true ? 1 : 0.6))
+        .contentTransition(.symbolEffect(.replace))
+        .frame(width: 36, height: 36)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .disabled(saving)
+    .accessibilityLabel(favorite == true ? "Remove from Favourites" : "Favourite")
+    .task(id: song) {
+      favorite = nil
+      favorite = try? await AppleMusicFavorites.isFavorite(song)
+    }
+  }
+
+  private func toggle() {
+    let target = !(favorite ?? false)
+    let before = favorite
+    favorite = target
+    saving = true
+    Haptics.tap()
+    Task {
+      do { try await AppleMusicFavorites.setFavorite(target, song) } catch {
+        favorite = before
+        model.show(error)
+      }
+      saving = false
+    }
   }
 }

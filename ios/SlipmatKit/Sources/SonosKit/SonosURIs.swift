@@ -73,16 +73,39 @@ public enum SonosURIs {
 
   /// The `sn=` of a URI's query for a service id, e.g. `…?sid=204&flags=8232&sn=2` → 2.
   public static func accountSerial(in uri: String, serviceID: Int) -> Int? {
-    guard let query = uri.split(separator: "?", maxSplits: 1).dropFirst().first else { return nil }
-    var sid: Int?
-    var sn: Int?
+    let query = queryItems(of: uri)
+    return query["sid"].flatMap { Int($0) } == serviceID ? query["sn"].flatMap { Int($0) } : nil
+  }
+
+  /// The Apple Music song a track URI plays, in either form Sonos uses (`x-sonos-http:song%3a611171963.mp4?sid=204…`
+  /// or `x-sonosapi-hls-static:song%3a611171963?sid=204…`): a catalogue song, or a song from the
+  /// user's library (`librarytrack%3ai.zQD3PcXGxK0.mp4`), which has its own id. Nil for anything else.
+  public static func appleMusicSong(in uri: String) -> AppleMusicSongID? {
+    guard queryItems(of: uri)["sid"] == "204",
+      let path = uri.split(separator: "?", maxSplits: 1).first,
+      let colon = path.firstIndex(of: ":"),
+      var item = String(path[path.index(after: colon)...]).removingPercentEncoding
+    else { return nil }
+    for suffix in [".mp4", ".m4a", ".flac"] where item.hasSuffix(suffix) { item.removeLast(suffix.count) }
+    if item.hasPrefix("song:") {
+      let id = item.dropFirst("song:".count)
+      return !id.isEmpty && id.allSatisfy(\.isNumber) ? .catalog(String(id)) : nil
+    }
+    if item.hasPrefix("librarytrack:") {
+      let id = item.dropFirst("librarytrack:".count)
+      return id.isEmpty ? nil : .library(String(id))
+    }
+    return nil
+  }
+
+  private static func queryItems(of uri: String) -> [Substring: Substring] {
+    guard let query = uri.split(separator: "?", maxSplits: 1).dropFirst().first else { return [:] }
+    var items: [Substring: Substring] = [:]
     for pair in query.replacingOccurrences(of: "&amp;", with: "&").split(separator: "&") {
       let parts = pair.split(separator: "=", maxSplits: 1)
-      guard parts.count == 2 else { continue }
-      if parts[0] == "sid" { sid = Int(parts[1]) }
-      if parts[0] == "sn" { sn = Int(parts[1]) }
+      if parts.count == 2 { items[parts[0]] = parts[1] }
     }
-    return sid == serviceID ? sn : nil
+    return items
   }
 
   /// Encodes a URI for a `…URI` SOAP argument, matching @svrooij/sonos (and the server's
@@ -108,4 +131,11 @@ public enum SonosURIs {
     return String(uri[..<afterScheme])
       + XMLEntities.encode(String(uri[afterScheme...])).replacingOccurrences(of: ":", with: "%3a")
   }
+}
+
+/// An Apple Music song as Sonos names it: by catalogue id, or by the id of the copy in the user's
+/// library (`i.…`), which the Apple Music API can map back to the catalogue.
+public enum AppleMusicSongID: Hashable, Sendable {
+  case catalog(String)
+  case library(String)
 }
