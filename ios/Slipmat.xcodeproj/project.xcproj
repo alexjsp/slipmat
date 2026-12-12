@@ -1,0 +1,181 @@
+{
+  "default-configuration": "Debug",
+  "configurations": [
+    "Debug",
+    "Release",
+  ],
+  "localizations": {
+    "development": "en",
+    "supported": [
+      "Base",
+    ],
+  },
+  "packages": [
+    {
+      "kind": "local",
+      "path": "SlipmatKit",
+    },
+  ],
+  "files": [
+    { "kind": "folder", "path": "Slipmat", "target-membership": [ "Slipmat" ] },
+    {
+      "kind": "folder",
+      "path": "SlipmatControls",
+      "target-membership": [
+        "SlipmatControls",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "SlipmatControls",
+          "exclusions": [
+            "Info.plist",
+          ],
+        },
+      ],
+    },
+    { "kind": "folder", "path": "Shared", "target-membership": [ "Slipmat", "SlipmatControls" ] },
+    {
+      "kind": "group",
+      "name": "Packages",
+      "children": [
+        { "path": "SlipmatKit" },
+      ],
+    },
+    {
+      "kind": "group",
+      "name": "Products",
+      "children": [
+        { "path": "<PRODUCTS>/Slipmat.app", "id": "5A1E0000000000000000A001", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/SlipmatControls.appex", "id": "5A1E0000000000000000A002", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Slipmat/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+      ],
+    },
+  ],
+  "targets": [
+    {
+      "name": "Slipmat",
+      "id": "5A1E0000000000000000B001",
+      "product": "id:5A1E0000000000000000A001",
+      "product-type": "application",
+      "dependencies": [
+        "SlipmatControls",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "resources",
+        "frameworks",
+        {
+          "kind": "copy",
+          "name": "Embed Foundation Extensions",
+          "bundle-base-path": "plugins-directory",
+        },
+      ],
+      "package-product-members": [
+        {
+          "product-name": "SonosKit",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "product-name": "SlipmatCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
+        "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+        "CODE_SIGN_ENTITLEMENTS": "Slipmat/Slipmat.entitlements",
+        "ENABLE_PREVIEWS": "YES",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Slipmat",
+        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.music",
+        "INFOPLIST_KEY_NSAppleMusicUsageDescription": "Slipmat searches Apple Music so you can queue songs on your Sonos speakers.",
+        "INFOPLIST_KEY_NSBonjourServices": "_sonos._tcp _slipmat._tcp",
+        "INFOPLIST_KEY_NSLocalNetworkUsageDescription": "Slipmat finds and controls the Sonos speakers and Slipmat server on your home network.",
+        "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
+        "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
+        "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
+        "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
+        "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+        ],
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.homegrownsoftware.slipmat",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+      },
+    }, {
+      "name": "SlipmatControls",
+      "id": "5A1E0000000000000000B002",
+      "product": "id:5A1E0000000000000000A002",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "resources",
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "SonosKit",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "product-name": "SlipmatCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "CODE_SIGN_ENTITLEMENTS": "SlipmatControls/SlipmatControls.entitlements",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "SlipmatControls/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Slipmat",
+        "INFOPLIST_KEY_NSBonjourServices": "_sonos._tcp",
+        "INFOPLIST_KEY_NSLocalNetworkUsageDescription": "Slipmat controls the Sonos speakers on your home network.",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@executable_path/../../Frameworks",
+        ],
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.homegrownsoftware.slipmat.controls",
+        "SKIP_INSTALL": "YES",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+      },
+    },
+  ],
+  "build-settings": {
+    "ALWAYS_SEARCH_USER_PATHS": "NO",
+    "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS": "YES",
+    "CLANG_ENABLE_MODULES": "YES",
+    "CLANG_ENABLE_OBJC_ARC": "YES",
+    "CODE_SIGN_STYLE": "Automatic",
+    "COPY_PHASE_STRIP": "NO",
+    "CURRENT_PROJECT_VERSION": "1",
+    "DEAD_CODE_STRIPPING": "YES",
+    "DEBUG_INFORMATION_FORMAT[config=Debug]": "dwarf",
+    "DEBUG_INFORMATION_FORMAT[config=Release]": "dwarf-with-dsym",
+    "DEVELOPMENT_TEAM": "2G974K78BH",
+    "ENABLE_NS_ASSERTIONS[config=Release]": "NO",
+    "ENABLE_STRICT_OBJC_MSGSEND": "YES",
+    "ENABLE_TESTABILITY[config=Debug]": "YES",
+    "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
+    "GCC_OPTIMIZATION_LEVEL[config=Debug]": "0",
+    "GCC_PREPROCESSOR_DEFINITIONS[config=Debug]": [
+      "DEBUG=1",
+      "$(inherited)",
+    ],
+    "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
+    "LOCALIZATION_PREFERS_STRING_CATALOGS": "YES",
+    "MARKETING_VERSION": "1.0",
+    "ONLY_ACTIVE_ARCH[config=Debug]": "YES",
+    "PRODUCT_NAME": "$(TARGET_NAME)",
+    "SDKROOT": "iphoneos",
+    "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG $(inherited)",
+    "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O",
+    "SWIFT_VERSION": "6.0",
+    "TARGETED_DEVICE_FAMILY": "1,2",
+  },
+  "last-upgrade": "27.0",
+  "last-swift-update": "27.0",
+}

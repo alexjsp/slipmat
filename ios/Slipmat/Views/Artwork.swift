@@ -1,0 +1,173 @@
+import SwiftUI
+import UIKit
+
+/// Loaded artwork plus the colours pulled out of it, cached by URL.
+struct Artwork: Equatable {
+  var image: UIImage
+  /// Nine colours sampled on a 3×3 grid, row by row: the mesh gradient's control points.
+  var palette: [Color]
+  /// Light artwork wants dark text on top of it.
+  var isLight: Bool
+
+  static func == (a: Artwork, b: Artwork) -> Bool { a.image === b.image }
+}
+
+@MainActor
+final class ArtworkCache {
+  static let shared = ArtworkCache()
+  private let cache = NSCache<NSURL, Box>()
+  private var inFlight: [URL: Task<Artwork?, Never>] = [:]
+
+  final class Box {
+    let artwork: Artwork
+    init(_ artwork: Artwork) { self.artwork = artwork }
+  }
+
+  func cached(_ url: URL) -> Artwork? { cache.object(forKey: url as NSURL)?.artwork }
+
+  func load(_ url: URL) async -> Artwork? {
+    if let hit = cached(url) { return hit }
+    if let task = inFlight[url] { return await task.value }
+    let task = Task<Artwork?, Never> {
+      guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+      return await Task.detached(priority: .userInitiated) { Self.decode(data) }.value
+    }
+    inFlight[url] = task
+    let artwork = await task.value
+    inFlight[url] = nil
+    if let artwork { cache.setObject(Box(artwork), forKey: url as NSURL) }
+    return artwork
+  }
+
+  nonisolated private static func decode(_ data: Data) -> Artwork? {
+    guard let source = UIImage(data: data) else { return nil }
+    let image = source.preparingThumbnail(of: CGSize(width: 900, height: 900)) ?? source
+    let (palette, luminance) = sample(image)
+    return Artwork(image: image, palette: palette, isLight: luminance > 0.62)
+  }
+
+  /// Push colour up so the backdrop isn't muddy: muted tints get a floor, true greys stay grey.
+  nonisolated static func boost(_ sat: CGFloat) -> CGFloat {
+    guard sat > 0.04 else { return sat }
+    return min(1, max(sat * 1.6, 0.38))
+  }
+
+  /// Downsample to 3×3 and read each pixel, slightly saturated so the gradient isn't muddy.
+  nonisolated private static func sample(_ image: UIImage) -> ([Color], Double) {
+    guard let cg = image.cgImage else { return (fallbackPalette, 0) }
+    let size = 3
+    var pixels = [UInt8](repeating: 0, count: size * size * 4)
+    guard
+      let context = CGContext(
+        data: &pixels, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return (fallbackPalette, 0) }
+    context.interpolationQuality = .medium
+    context.draw(cg, in: CGRect(x: 0, y: 0, width: size, height: size))
+    var colors: [Color] = []
+    var luminance = 0.0
+    for i in 0..<(size * size) {
+      let r = Double(pixels[i * 4]) / 255
+      let g = Double(pixels[i * 4 + 1]) / 255
+      let b = Double(pixels[i * 4 + 2]) / 255
+      luminance += 0.2126 * r + 0.7152 * g + 0.0722 * b
+      var hue: CGFloat = 0, sat: CGFloat = 0, bri: CGFloat = 0, alpha: CGFloat = 0
+      UIColor(red: r, green: g, blue: b, alpha: 1).getHue(&hue, saturation: &sat, brightness: &bri, alpha: &alpha)
+      colors.append(Color(hue: hue, saturation: Self.boost(sat), brightness: bri))
+    }
+    return (colors, luminance / Double(size * size))
+  }
+
+  nonisolated static let fallbackPalette: [Color] = [
+    Color(red: 0.16, green: 0.10, blue: 0.30), Color(red: 0.30, green: 0.12, blue: 0.36),
+    Color(red: 0.10, green: 0.14, blue: 0.32), Color(red: 0.22, green: 0.10, blue: 0.40),
+    Color(red: 0.42, green: 0.16, blue: 0.42), Color(red: 0.12, green: 0.20, blue: 0.40),
+    Color(red: 0.08, green: 0.08, blue: 0.20), Color(red: 0.20, green: 0.10, blue: 0.28),
+    Color(red: 0.06, green: 0.10, blue: 0.22),
+  ]
+}
+
+/// Loads artwork for a URL and exposes it to a view.
+struct ArtworkImage: View {
+  var url: URL?
+  var cornerRadius: CGFloat = 8
+  var placeholderSymbol = "music.note"
+
+  @State private var artwork: Artwork?
+
+  var body: some View {
+    Rectangle().fill(.quaternary)
+      .overlay {
+        if let artwork {
+          Image(uiImage: artwork.image).resizable().scaledToFill()
+            .transition(.opacity)
+        } else {
+          Image(systemName: placeholderSymbol)
+            .font(.system(size: 28, weight: .medium))
+            .foregroundStyle(.secondary)
+        }
+      }
+    .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
+    .task(id: url) {
+      guard let url else {
+        artwork = nil
+        return
+      }
+      if let hit = ArtworkCache.shared.cached(url) {
+        artwork = hit
+        return
+      }
+      let loaded = await ArtworkCache.shared.load(url)
+      withAnimation(.easeOut(duration: 0.25)) { artwork = loaded }
+    }
+  }
+}
+
+/// The living background behind Now Playing: a slowly drifting mesh gradient in the colours of
+/// the current artwork, with the artwork itself blurred underneath for texture.
+struct ArtworkBackdrop: View {
+  var artwork: Artwork?
+  var animate: Bool
+
+  var body: some View {
+    let palette = artwork?.palette ?? ArtworkCache.fallbackPalette
+    TimelineView(.animation(minimumInterval: 1 / 30, paused: !animate)) { context in
+      let t = context.date.timeIntervalSinceReferenceDate
+      ZStack {
+        MeshGradient(
+          width: 3, height: 3, points: Self.points(t), colors: palette,
+          smoothsColors: true
+        )
+        .opacity(0.95)
+        .background {
+          if let artwork {
+            Image(uiImage: artwork.image).resizable().scaledToFill()
+              .blur(radius: 60).saturation(1.4).scaleEffect(1.4).opacity(0.6)
+          }
+        }
+        .clipped()
+        // Light artwork washes out white text; pull it down further.
+        LinearGradient(
+          colors: [.black.opacity(artwork?.isLight == true ? 0.25 : 0.05), .black.opacity(artwork?.isLight == true ? 0.6 : 0.38)],
+          startPoint: .top, endPoint: .bottom)
+      }
+    }
+    .ignoresSafeArea()
+    .animation(.easeInOut(duration: 1.2), value: artwork)
+  }
+
+  /// The four corners stay put; the edges and centre wander on slow, out-of-phase orbits.
+  static func points(_ t: TimeInterval) -> [SIMD2<Float>] {
+    func wobble(_ speed: Double, _ phase: Double, _ amount: Float) -> Float {
+      Float(sin(t * speed + phase)) * amount
+    }
+    return [
+      [0, 0], [0.5 + wobble(0.21, 0, 0.12), 0], [1, 0],
+      [0, 0.5 + wobble(0.17, 1, 0.12)],
+      [0.5 + wobble(0.23, 2, 0.16), 0.5 + wobble(0.19, 3, 0.16)],
+      [1, 0.5 + wobble(0.15, 4, 0.12)],
+      [0, 1], [0.5 + wobble(0.2, 5, 0.12), 1], [1, 1],
+    ]
+  }
+}

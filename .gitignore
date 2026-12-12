@@ -16,3 +16,10 @@ screenshots/
 
 # Personal, machine-specific files: deploy scripts, private compose overrides.
 local/
+
+# Xcode per-user state
+xcuserdata/
+
+# Swift package build output
+.build/
+.swiftpm/

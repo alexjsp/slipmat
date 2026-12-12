@@ -1,0 +1,392 @@
+import SlipmatCore
+import SonosKit
+import SwiftUI
+
+struct NowPlayingView: View {
+  @Environment(AppModel.self) private var model
+  @State private var artwork: Artwork?
+  @State private var showQueue = false
+
+  var body: some View {
+    let group = model.selectedGroup
+    VStack(spacing: 0) {
+        header(group)
+        if let group {
+          GeometryReader { geo in
+            // Everything below the artwork is fixed height, so the artwork takes what's left and
+            // the controls stay on screen without scrolling on smaller phones.
+            let reserved: CGFloat = 350
+            let side = max(160, min(geo.size.width - 48, geo.size.height - reserved, 360))
+            ScrollView {
+              NowPlayingContent(group: group, artwork: artwork, artworkSide: side, showQueue: $showQueue)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // The artwork backdrop is the whole screen: a frosted edge under the header, or the
+            // artwork shadow clipped at the scroll view top, would cut a line across it.
+            .scrollEdgeEffectHidden(true, for: .all)
+            .scrollClipDisabled()
+          }
+        } else {
+          EmptyGroupView()
+        }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      ArtworkBackdrop(artwork: artwork, animate: group?.transportState.isActive ?? false)
+    }
+    .environment(\.colorScheme, .dark)
+    // The backdrop is always dark, so a light tab bar over it reads poorly.
+    .toolbarColorScheme(.dark, for: .tabBar)
+    .task(id: group?.currentTrack?.artURL) {
+      guard let url = group?.currentTrack?.artURL else {
+        withAnimation { artwork = nil }
+        return
+      }
+      if let hit = ArtworkCache.shared.cached(url) {
+        artwork = hit
+        return
+      }
+      let loaded = await ArtworkCache.shared.load(url)
+      withAnimation(.easeInOut(duration: 0.6)) { artwork = loaded }
+    }
+    .sheet(isPresented: $showQueue) {
+      if let group { QueueSheet(groupID: group.id) }
+    }
+  }
+
+  private func header(_ group: SonosKit.Group?) -> some View {
+    HStack {
+      Button {
+        model.showRoomPicker = true
+      } label: {
+        HStack(spacing: 8) {
+          Image(systemName: group.map { $0.memberZoneIDs.count > 1 ? "hifispeaker.2.fill" : "hifispeaker.fill" } ?? "hifispeaker")
+          Text(group.map(model.name(of:)) ?? "Choose a room")
+            .lineLimit(1)
+          Image(systemName: "chevron.down").font(.caption.weight(.bold)).opacity(0.7)
+        }
+        .font(.headline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+      }
+      .buttonStyle(.plain)
+      .glassEffect(.regular.interactive(), in: .capsule)
+      .accessibilityIdentifier("roomButton")
+      Spacer()
+      if group?.playbackKind == .queue || group?.playbackKind == .idle {
+        Button {
+          showQueue = true
+        } label: {
+          Image(systemName: "list.bullet").font(.headline).frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Queue")
+      }
+    }
+    .padding(.horizontal, 20)
+    .padding(.top, 8)
+    .padding(.bottom, 4)
+  }
+}
+
+private struct NowPlayingContent: View {
+  @Environment(AppModel.self) private var model
+  var group: SonosKit.Group
+  var artwork: Artwork?
+  var artworkSide: CGFloat
+  @Binding var showQueue: Bool
+
+  var body: some View {
+    VStack(spacing: 18) {
+      ArtworkHero(group: group, artwork: artwork)
+        .frame(width: artworkSide, height: artworkSide)
+      TrackTitle(group: group)
+      if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
+        ProgressScrubber(group: group, duration: duration)
+      }
+      TransportControls(group: group)
+      VolumeControl(group: group)
+    }
+    .padding(.top, 8)
+  }
+}
+
+private struct ArtworkHero: View {
+  var group: SonosKit.Group
+  var artwork: Artwork?
+
+  var body: some View {
+    let playing = group.transportState.isActive
+    Color.white.opacity(0.08)
+      .aspectRatio(1, contentMode: .fit)
+      .overlay {
+        if let artwork {
+          Image(uiImage: artwork.image).resizable().scaledToFill()
+        } else {
+          Image(systemName: placeholderSymbol)
+            .font(.system(size: 72, weight: .light))
+            .foregroundStyle(.white.opacity(0.6))
+        }
+      }
+    .clipShape(.rect(cornerRadius: 24, style: .continuous))
+    .shadow(color: .black.opacity(playing ? 0.45 : 0.25), radius: playing ? 30 : 14, y: playing ? 18 : 8)
+    .scaleEffect(playing ? 1 : 0.84)
+    .animation(.spring(response: 0.5, dampingFraction: 0.72), value: playing)
+    .accessibilityHidden(true)
+  }
+
+  private var placeholderSymbol: String {
+    switch group.playbackKind {
+    case .tv: "tv"
+    case .lineIn: "cable.connector"
+    case .stream: "dot.radiowaves.left.and.right"
+    case .idle: "hifispeaker"
+    default: "music.note"
+    }
+  }
+}
+
+private struct TrackTitle: View {
+  var group: SonosKit.Group
+
+  var body: some View {
+    VStack(spacing: 6) {
+      Text(title)
+        .font(.title2.weight(.bold))
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .contentTransition(.opacity)
+      if let subtitle {
+        Text(subtitle)
+          .font(.body)
+          .foregroundStyle(.white.opacity(0.7))
+          .lineLimit(1)
+      }
+    }
+    .frame(maxWidth: .infinity)
+    .animation(.easeInOut, value: title)
+  }
+
+  private var title: String {
+    switch group.playbackKind {
+    case .tv: return "TV"
+    case .lineIn: return "Line-In"
+    case .idle: return "Nothing playing"
+    default: return group.currentTrack?.title ?? "Unknown"
+    }
+  }
+
+  private var subtitle: String? {
+    let track = group.currentTrack
+    let parts = [track?.artist, track?.album].compactMap { $0 }.filter { !$0.isEmpty }
+    if parts.isEmpty { return group.playbackKind == .idle ? "Pick a preset or search for music" : nil }
+    return parts.joined(separator: " — ")
+  }
+}
+
+private struct ProgressScrubber: View {
+  @Environment(AppModel.self) private var model
+  var group: SonosKit.Group
+  var duration: TimeInterval
+  @State private var dragValue: Double?
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 0.5)) { context in
+      let position = dragValue ?? (group.position(at: context.date) ?? 0)
+      VStack(spacing: 6) {
+        GlassSlider(
+          value: Binding(
+            get: { position / duration },
+            set: { dragValue = $0 * duration }),
+          height: 6, expandedHeight: 12,
+          onEnded: {
+            if let dragValue { model.seek(to: dragValue) }
+            Task {
+              try? await Task.sleep(for: .milliseconds(600))
+              dragValue = nil
+            }
+          })
+        HStack {
+          Text(Self.format(position))
+          Spacer()
+          Text("-" + Self.format(max(0, duration - position)))
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.white.opacity(0.6))
+      }
+    }
+  }
+
+  static func format(_ seconds: TimeInterval) -> String {
+    let s = Int(seconds.rounded())
+    return s >= 3600
+      ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+      : String(format: "%d:%02d", s / 60, s % 60)
+  }
+}
+
+private struct TransportControls: View {
+  @Environment(AppModel.self) private var model
+  var group: SonosKit.Group
+
+  var body: some View {
+    let canSkip = group.playbackKind == .queue
+    HStack {
+      Button(action: model.toggleShuffle) {
+        Image(systemName: "shuffle")
+          .foregroundStyle(group.playMode.isShuffled ? .white : .white.opacity(0.45))
+      }
+      .disabled(!canSkip)
+      .accessibilityLabel("Shuffle")
+      Spacer()
+      Button(action: model.previous) {
+        Image(systemName: "backward.fill").font(.system(size: 30))
+      }
+      .disabled(!canSkip)
+      .accessibilityLabel("Previous")
+      Spacer()
+      Button(action: model.togglePlayPause) {
+        Image(systemName: group.transportState.isActive ? "pause.fill" : "play.fill")
+          .font(.system(size: 40))
+          .contentTransition(.symbolEffect(.replace))
+          .frame(width: 84, height: 84)
+      }
+      .glassEffect(.regular.interactive(), in: .circle)
+      .disabled(group.playbackKind == .idle && group.currentTrack == nil)
+      .accessibilityLabel(group.transportState.isActive ? "Pause" : "Play")
+      .accessibilityIdentifier("playPause")
+      Spacer()
+      Button(action: model.next) {
+        Image(systemName: "forward.fill").font(.system(size: 30))
+      }
+      .disabled(!canSkip)
+      .accessibilityLabel("Next")
+      Spacer()
+      Button(action: model.cycleRepeat) {
+        Image(systemName: group.playMode.repeatMode == .one ? "repeat.1" : "repeat")
+          .foregroundStyle(group.playMode.repeatMode == .off ? .white.opacity(0.45) : .white)
+      }
+      .disabled(!canSkip)
+      .accessibilityLabel("Repeat")
+    }
+    .font(.title3.weight(.semibold))
+    .buttonStyle(.plain)
+    .foregroundStyle(.white)
+    .padding(.horizontal, 4)
+  }
+}
+
+private struct VolumeControl: View {
+  @Environment(AppModel.self) private var model
+  var group: SonosKit.Group
+  @State private var dragging: Double?
+
+  var body: some View {
+    let volume = dragging ?? Double(group.volume)
+    HStack(spacing: 14) {
+      Button(action: model.toggleGroupMute) {
+        Image(systemName: group.muted ? "speaker.slash.fill" : "speaker.fill")
+          .frame(width: 24)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(group.muted ? "Unmute" : "Mute")
+      GlassSlider(
+        value: Binding(
+          get: { volume / 100 },
+          set: { new in
+            let v = (new * 100).rounded()
+            if Int(v) != Int(dragging ?? -1) { model.setGroupVolume(Int(v)) }
+            dragging = v
+          }),
+        height: 10, expandedHeight: 18,
+        onEnded: {
+          Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            dragging = nil
+          }
+        }
+      )
+      .accessibilityLabel("Volume")
+      .accessibilityValue("\(Int(volume))")
+      .accessibilityAdjustableAction { direction in
+        let step = direction == .increment ? 5 : -5
+        model.setGroupVolume(max(0, min(100, group.volume + step)))
+      }
+      Text("\(Int(volume))")
+        .font(.callout.monospacedDigit().weight(.medium))
+        .frame(width: 30, alignment: .trailing)
+        .foregroundStyle(.white.opacity(0.8))
+    }
+    .foregroundStyle(.white)
+    .padding(.horizontal, 18)
+    .padding(.vertical, 14)
+    .glassEffect(.regular, in: .capsule)
+  }
+}
+
+/// A fat, finger-friendly slider that grows while dragged.
+struct GlassSlider: View {
+  @Binding var value: Double
+  var height: CGFloat
+  var expandedHeight: CGFloat
+  var tint: Color = .white
+  var onEnded: () -> Void = {}
+  @State private var active = false
+
+  var body: some View {
+    GeometryReader { geo in
+      let h = active ? expandedHeight : height
+      ZStack(alignment: .leading) {
+        Capsule().fill(.white.opacity(0.18))
+        Capsule().fill(tint)
+          .frame(width: max(h, geo.size.width * min(1, max(0, value))))
+      }
+      .frame(height: h)
+      .frame(maxHeight: .infinity)
+      .contentShape(.rect)
+      .gesture(
+        DragGesture(minimumDistance: 0)
+          .onChanged { drag in
+            if !active { withAnimation(.spring(response: 0.25)) { active = true } }
+            value = min(1, max(0, drag.location.x / geo.size.width))
+          }
+          .onEnded { _ in
+            withAnimation(.spring(response: 0.3)) { active = false }
+            onEnded()
+          }
+      )
+    }
+    .frame(height: max(expandedHeight, 28))
+    .sensoryFeedback(.selection, trigger: Int(value * 20))
+  }
+}
+
+private struct EmptyGroupView: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    VStack(spacing: 18) {
+      Spacer()
+      if !model.snapshot.ready {
+        ProgressView().controlSize(.large).tint(.white)
+        Text("Looking for speakers…").font(.headline)
+        Text("Make sure you're on the same Wi-Fi as your Sonos system.")
+          .font(.subheadline).foregroundStyle(.white.opacity(0.7))
+          .multilineTextAlignment(.center)
+      } else {
+        Image(systemName: "hifispeaker.2").font(.system(size: 56, weight: .light))
+        Text("Nothing selected").font(.title2.bold())
+        Button("Choose a room") { model.showRoomPicker = true }
+          .buttonStyle(.glassProminent)
+          .controlSize(.large)
+      }
+      Spacer()
+    }
+    .foregroundStyle(.white)
+    .padding(.horizontal, 24)
+    .padding(.bottom, 24)
+  }
+}
