@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { QrCode } from '@/components/party/qr-code'
 import { TrackArt } from '@/components/party/track-art'
 import { useFlip } from '@/components/party/use-flip'
-import { partyUrl, usePartyProgress, usePartyState } from '@/lib/party'
+import { partyInviteUrl, usePartyProgress, usePartyState } from '@/lib/party'
 import { cn } from '@/lib/utils'
 
 /** Enough to fill a TV without shrinking the type past reading from the sofa. */
@@ -20,6 +20,7 @@ const UPCOMING_SHOWN = 8
 export function PartyTvPage() {
   const { state } = usePartyState()
   const party = state?.party ?? null
+  const inviteUrl = partyInviteUrl(state ?? { party: null, publicUrl: null })
   useWakeLock()
 
   return (
@@ -30,7 +31,7 @@ export function PartyTvPage() {
           where the width alone would make it too small to read. */}
       <aside className="flex w-[34vw] shrink-0 flex-col items-center justify-center gap-[2.5vh] border-white/10 border-r bg-zinc-950 p-[3vw] text-center portrait:w-full portrait:flex-row portrait:gap-[5vw] portrait:border-t portrait:border-r-0 portrait:text-left">
         <QrCode
-          value={partyUrl()}
+          value={inviteUrl}
           className="w-full max-w-[44vh] p-[0.6vw] portrait:w-[22vh] portrait:shrink-0"
         />
         <div className="flex flex-col gap-[1.5vh]">
@@ -38,7 +39,7 @@ export function PartyTvPage() {
             Scan to vote
           </p>
           <p className="break-all font-mono text-[length:calc(var(--tv)*1.5)] text-muted-foreground ">
-            {partyUrl().replace(/^https?:\/\//, '')}
+            {inviteUrl.replace(/^https?:\/\//, '')}
           </p>
         </div>
       </aside>

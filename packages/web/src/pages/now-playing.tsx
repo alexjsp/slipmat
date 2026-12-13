@@ -22,7 +22,7 @@ export function NowPlayingPage({
 
   return (
     <div className="flex flex-col gap-3">
-      {party && <PartyBanner party={party} />}
+      {partyState && party && <PartyBanner party={party} state={partyState} />}
 
       {active.map((group) => (
         <GroupCard

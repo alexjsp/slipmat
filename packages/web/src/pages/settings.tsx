@@ -1,7 +1,7 @@
-import type { DevicesResponse, HomeKitZone, Zone } from '@slipmat/shared'
+import type { DevicesResponse, HomeKitZone, PublicUrlSource, Zone } from '@slipmat/shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Trash2 } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { Check, Copy, RefreshCw, Trash2 } from 'lucide-react'
+import { type ReactNode, useEffect, useId, useState } from 'react'
 import { BlocklistEditor } from '@/components/blocklist-editor'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -9,7 +9,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { getJson, putJson, revokeDevice } from '@/lib/api'
+import { usePublicAccess, usePublicAccessActions } from '@/lib/public-access'
 import { type HomeKitInfo, useHomeKit } from '@/lib/use-homekit'
+import { cn } from '@/lib/utils'
 
 export function SettingsPage({ zones }: { zones: Zone[] }) {
   const homekit = useHomeKit()
@@ -29,6 +31,8 @@ export function SettingsPage({ zones }: { zones: Zone[] }) {
       <TimeZoneCard />
 
       <BlocklistEditor />
+
+      <PublicAccessCard />
 
       <Card className="gap-3 p-4">
         <h3 className="font-medium text-sm">HomeKit</h3>
@@ -91,6 +95,158 @@ export function SettingsPage({ zones }: { zones: Zone[] }) {
         )}
       </Card>
     </div>
+  )
+}
+
+const SOURCE_LABELS: Record<PublicUrlSource, string> = {
+  settings: 'typed here',
+  env: 'from SLIPMAT_PUBLIC_URL',
+  tailscale: 'from Tailscale Funnel',
+}
+
+/**
+ * Where party guests away from home reach Slipmat, and whether they can right
+ * now. The address comes from here, the environment or Tailscale Funnel; the
+ * server checks it by fetching it, since a tunnel that's down fails quietly.
+ */
+function PublicAccessCard() {
+  const access = usePublicAccess()
+  const { save, recheck } = usePublicAccessActions()
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState<'save' | 'check' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const inputId = useId()
+  const data = access.data
+  const saved = data?.settingsUrl ?? ''
+
+  useEffect(() => setDraft(saved), [saved])
+
+  const run = async (kind: 'save' | 'check', action: () => Promise<unknown>) => {
+    setBusy(kind)
+    setError(null)
+    try {
+      await action()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Card className="gap-3 p-4">
+      <h3 className="font-medium text-sm">Guests outside your home</h3>
+      {!data ? (
+        <p className="text-muted-foreground text-sm">Loading…</p>
+      ) : (
+        <>
+          {data.url ? (
+            <div className="flex flex-col gap-1">
+              <p className="text-muted-foreground text-sm">
+                Party invites use <span className="break-all font-mono">{data.url}</span>
+                {data.source && <> ({SOURCE_LABELS[data.source]})</>}.
+              </p>
+              <p
+                className={cn(
+                  'text-sm',
+                  data.check.status === 'ok' && 'text-emerald-500',
+                  data.check.status === 'failed' && 'text-destructive',
+                  data.check.status === 'unchecked' && 'text-muted-foreground',
+                )}
+              >
+                {data.check.status === 'ok'
+                  ? 'Reachable from outside.'
+                  : data.check.status === 'failed'
+                    ? `Not reachable: ${data.check.message ?? 'no answer'}`
+                    : 'Not checked yet.'}
+                {data.check.checkedAt && (
+                  <span className="text-muted-foreground text-xs">
+                    {' '}
+                    Checked {formatWhen(data.check.checkedAt)}.
+                  </span>
+                )}
+              </p>
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              No public address, so only guests on your Wi-Fi can join a party.
+            </p>
+          )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            disabled={busy !== null}
+            onClick={() => void run('check', recheck)}
+          >
+            <RefreshCw className={cn(busy === 'check' && 'animate-spin')} />
+            Check again
+          </Button>
+
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void run('save', () => save(draft.trim() || null))
+            }}
+          >
+            <Label htmlFor={inputId}>Public address</Label>
+            <div className="flex gap-2">
+              <Input
+                id={inputId}
+                type="url"
+                inputMode="url"
+                placeholder={
+                  data.source && data.source !== 'settings'
+                    ? (data.url ?? undefined)
+                    : 'https://party.example.com'
+                }
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                className="font-mono text-xs"
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={busy !== null || draft.trim() === saved}
+              >
+                {busy === 'save' ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
+            <p className="text-muted-foreground text-xs">
+              Leave blank to use SLIPMAT_PUBLIC_URL or Tailscale Funnel.
+            </p>
+          </form>
+
+          {data.tailscale && (
+            <div className="flex flex-col gap-1 text-sm">
+              <p className="text-muted-foreground">
+                Tailscale:{' '}
+                {data.tailscale.url ? (
+                  <span className="break-all font-mono">{data.tailscale.url}</span>
+                ) : (
+                  'no address yet'
+                )}
+                , Funnel {data.tailscale.funnel ? 'on' : 'off'}.
+              </p>
+              {data.tailscale.problem && (
+                <p className="text-amber-700 text-xs dark:text-amber-200">
+                  {data.tailscale.problem}
+                </p>
+              )}
+            </div>
+          )}
+
+          <p className="text-muted-foreground text-xs">
+            Point a tunnel or reverse proxy at port{' '}
+            <span className="font-mono">{data.guestPort}</span>. It serves the party and nothing
+            else.
+          </p>
+        </>
+      )}
+      {error && <p className="text-destructive text-sm">{error}</p>}
+    </Card>
   )
 }
 

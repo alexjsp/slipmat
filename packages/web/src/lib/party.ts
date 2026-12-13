@@ -1,11 +1,13 @@
 import {
   PARTY_DEVICE_HEADER,
+  PARTY_INVITE_HEADER,
   type PartyEvent,
   type PartySearchResponse,
   type PartyStartInput,
   type PartyState,
   type PartyTrack,
   type PartyView,
+  partyInvitePath,
 } from '@slipmat/shared'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api'
@@ -33,6 +35,56 @@ export function partyDeviceId(): string {
 }
 let fallbackId: string | undefined
 
+/**
+ * The party's invite token, as this page knows it: from the link it was opened
+ * with, then from each state the server sends, so a guest already in follows
+ * the host to a new link. Sent on every party request: the guest port (the
+ * one a tunnel puts on the internet) turns away any party request without it,
+ * and the main port ignores it.
+ */
+let invite: string | null = null
+
+export function partyInvite(): string | null {
+  return invite
+}
+
+function adoptInvite(state: PartyState) {
+  if (state.party) invite = state.party.inviteToken
+}
+
+/**
+ * The invite token in a party page's address (`/party/<token>`), if any.
+ * `/party/tv` is the host's TV page, not a token.
+ */
+export function inviteFromPath(path: string): string | null {
+  const match = /^\/party\/([^/]+)\/?$/.exec(path)
+  if (!match?.[1] || match[1] === 'tv') return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The link to hand guests: the public address when Slipmat has one, so it
+ * works from anywhere, and the address this page came from otherwise. With no
+ * party on there's no invite, just the page that waits for one, which only
+ * works on the home network.
+ */
+export function partyInviteUrl(state: Pick<PartyState, 'party' | 'publicUrl'>): string {
+  if (!state.party) return `${window.location.origin}/party`
+  return `${state.publicUrl ?? window.location.origin}${partyInvitePath(state.party.inviteToken)}`
+}
+
+/**
+ * The guest port's answer to a party request whose invite it doesn't take: the
+ * party ended, or the host made a new link. The main port never says it.
+ */
+export function isPartyOver(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404
+}
+
 async function partyRequest<T>(
   method: string,
   path: string,
@@ -40,6 +92,7 @@ async function partyRequest<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const headers: Record<string, string> = { [PARTY_DEVICE_HEADER]: partyDeviceId() }
+  if (invite) headers[PARTY_INVITE_HEADER] = invite
   if (body !== undefined) headers['content-type'] = 'application/json'
   const res = await fetch(path, {
     method,
@@ -69,6 +122,8 @@ export const partyApi = {
     partyRequest<PartyState>('DELETE', `/api/party/tracks/${encodeURIComponent(trackId)}`),
   start: (input: PartyStartInput) => partyRequest<PartyState>('POST', '/api/party/start', input),
   end: () => partyRequest<PartyState>('POST', '/api/party/end'),
+  /** A new invite link; the old one, and every QR code of it, stops working. */
+  resetInvite: () => partyRequest<PartyState>('POST', '/api/party/invite'),
   search: (q: string, signal?: AbortSignal) =>
     partyRequest<PartySearchResponse>(
       'GET',
@@ -104,35 +159,60 @@ function overlay(state: PartyState, pending: Map<string, boolean>): PartyState {
  * device's id so `votedByMe` is about us, and stays open with no party on so
  * the page comes alive the moment one starts.
  *
+ * Through the guest port, an invite that's no longer taken (the party ended,
+ * or the host made a new link before this page heard about it) comes back as
+ * a 404, and `ended` turns true for good: reconnecting would only be turned
+ * away again.
+ *
  * Votes are optimistic. A tap is held as "pending" and laid over every state
  * that arrives until the server answers it, so a broadcast that was already in
  * flight when you tapped can't flick the heart back off for a moment.
  */
-export function usePartyState() {
+export function usePartyState(
+  /** The invite token from the page's address, for the guest port. */
+  initialInvite: string | null = null,
+) {
   const [serverState, setServerState] = useState<PartyState | null>(null)
   const [pending, setPending] = useState<Map<string, boolean>>(() => new Map())
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
+  const [ended, setEnded] = useState(false)
   const attemptRef = useRef(0)
+  const initialInviteRef = useRef(initialInvite)
 
   useEffect(() => {
     let disposed = false
     let socket: WebSocket | null = null
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+    if (initialInviteRef.current) invite = initialInviteRef.current
 
-    void partyApi
-      .get()
-      .then((initial) => {
-        if (!disposed) setServerState((current) => current ?? initial)
-      })
-      .catch(() => undefined)
+    const receive = (next: PartyState) => {
+      adoptInvite(next)
+      setServerState(next)
+    }
+
+    // A fresh read before every (re)connect: it's the request that hears a
+    // 404 when the invite is no longer taken, where a socket just fails.
+    const refresh = (then: () => void) => {
+      partyApi
+        .get()
+        .then((next) => {
+          if (disposed) return
+          receive(next)
+          then()
+        })
+        .catch((err: unknown) => {
+          if (disposed) return
+          if (isPartyOver(err)) setEnded(true)
+          else then()
+        })
+    }
 
     const connect = () => {
       if (disposed) return
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const device = encodeURIComponent(partyDeviceId())
-      socket = new WebSocket(
-        `${protocol}//${window.location.host}/api/party/events?device=${device}`,
-      )
+      const params = new URLSearchParams({ device: partyDeviceId() })
+      if (invite) params.set('invite', invite)
+      socket = new WebSocket(`${protocol}//${window.location.host}/api/party/events?${params}`)
 
       socket.onopen = () => {
         attemptRef.current = 0
@@ -140,19 +220,19 @@ export function usePartyState() {
       }
       socket.onmessage = (event) => {
         const parsed = JSON.parse(event.data as string) as PartyEvent
-        if (parsed.type === 'party') setServerState(parsed.state)
+        if (parsed.type === 'party') receive(parsed.state)
       }
       socket.onclose = () => {
         if (disposed) return
         setStatus('closed')
         attemptRef.current += 1
         const delay = Math.min(1000 * 2 ** (attemptRef.current - 1), 15_000)
-        reconnectTimer = setTimeout(connect, delay)
+        reconnectTimer = setTimeout(() => refresh(connect), delay)
       }
       socket.onerror = () => socket?.close()
     }
 
-    connect()
+    refresh(connect)
 
     return () => {
       disposed = true
@@ -176,6 +256,7 @@ export function usePartyState() {
       setPending((current) => new Map(current).set(track.id, wanted))
       try {
         const next = await partyApi.vote(track.id)
+        adoptInvite(next)
         setServerState(next)
       } finally {
         settle(track.id)
@@ -184,8 +265,13 @@ export function usePartyState() {
     [pending, settle],
   )
 
+  const setState = useCallback((next: PartyState) => {
+    adoptInvite(next)
+    setServerState(next)
+  }, [])
+
   const state = serverState ? overlay(serverState, pending) : null
-  return { state, status, vote, setState: setServerState }
+  return { state, status, ended, vote, setState }
 }
 
 /**
@@ -219,8 +305,4 @@ export function formatTime(seconds: number) {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)
   return `${m}:${s.toString().padStart(2, '0')}`
-}
-
-export function partyUrl(): string {
-  return `${window.location.origin}/party`
 }

@@ -3,6 +3,7 @@ import { rulesGuaranteeASource } from '@slipmat/shared'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Copy, GripVertical, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { PublicAccessNotice } from '@/components/party/public-access-notice'
 import {
   type DraftRule,
   nextRuleKey,
@@ -415,7 +416,7 @@ export function PresetEditor({
               <ToggleRow
                 id="party-mode"
                 label="Party Mode"
-                description="While this preset plays, guests on your Wi-Fi can vote on the queue and add songs at /party."
+                description="While this preset plays, guests can vote on the queue and add songs."
                 checked={draft.partyMode}
                 onChange={(value) => patch({ partyMode: value })}
               />
@@ -432,6 +433,7 @@ export function PresetEditor({
                   </span>
                 </p>
               )}
+              {draft.partyMode && <PublicAccessNotice />}
               {draft.partyMode && (
                 <div className="ml-1 border-l pl-4">
                   <ToggleRow

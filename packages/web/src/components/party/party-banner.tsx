@@ -1,4 +1,4 @@
-import type { PartyView } from '@slipmat/shared'
+import type { PartyState, PartyView } from '@slipmat/shared'
 import { PartyPopper, QrCode } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'wouter'
@@ -10,7 +10,7 @@ import { InviteDialog } from './invite-dialog'
  * lives on its own page outside the app's navigation, so without this the only
  * way there would be to know the address.
  */
-export function PartyBanner({ party }: { party: PartyView }) {
+export function PartyBanner({ party, state }: { party: PartyView; state: PartyState }) {
   const [inviteOpen, setInviteOpen] = useState(false)
 
   return (
@@ -41,7 +41,7 @@ export function PartyBanner({ party }: { party: PartyView }) {
           </Button>
         </div>
       </section>
-      <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+      <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} state={state} />
     </>
   )
 }

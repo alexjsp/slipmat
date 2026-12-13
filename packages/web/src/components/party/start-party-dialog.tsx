@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { partyApi } from '@/lib/party'
+import { PublicAccessNotice } from './public-access-notice'
 
 /**
  * Turns what a group is already playing from its queue into a party. The
@@ -55,8 +56,7 @@ export function StartPartyDialog({
         <DialogHeader>
           <DialogTitle>Start a party in {groupName}</DialogTitle>
           <DialogDescription>
-            Guests on your Wi-Fi vote on what plays next and add songs at /party. The music keeps
-            playing.
+            Guests vote on what plays next and add songs. The music keeps playing.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
@@ -69,6 +69,7 @@ export function StartPartyDialog({
             <Switch id={shuffleId} checked={shuffle} onCheckedChange={setShuffle} />
           </label>
         </div>
+        <PublicAccessNotice />
         <DialogFooter>
           <Button disabled={starting} onClick={() => void start()}>
             {starting ? 'Starting…' : 'Start'}

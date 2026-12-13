@@ -1,4 +1,4 @@
-import type { PartyState, PartyTrack, PartyView } from '@slipmat/shared'
+import { type PartyState, type PartyTrack, type PartyView, partyInvitePath } from '@slipmat/shared'
 import {
   Heart,
   Lock,
@@ -11,12 +11,13 @@ import {
   QrCode as QrCodeIcon,
   SkipBack,
   SkipForward,
+  Smartphone,
   WifiOff,
   X,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Link } from 'wouter'
+import { Link, useLocation } from 'wouter'
 import { InviteDialog } from '@/components/party/invite-dialog'
 import { SearchSheet } from '@/components/party/search-sheet'
 import { TrackArt } from '@/components/party/track-art'
@@ -31,24 +32,49 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { api } from '@/lib/api'
-import { formatTime, partyApi, usePartyProgress, usePartyState } from '@/lib/party'
+import {
+  formatTime,
+  inviteFromPath,
+  partyApi,
+  partyInvite,
+  usePartyProgress,
+  usePartyState,
+} from '@/lib/party'
 import type { ConnectionStatus } from '@/lib/system-state'
 import { cn } from '@/lib/utils'
 
 /**
  * The party, for guests and host alike: a now-playing screen built around the
  * queue. Lives outside the sign-in gate — guests have no password.
+ *
+ * Opened from an invite link (`/party/<token>`) or plain `/party` on the home
+ * network. Everything it asks the server goes to `/api/party*` or `/api/art`:
+ * on the guest port nothing else is there.
  */
 export function PartyPage() {
-  const { state, status, vote, setState } = usePartyState()
+  const [location, navigate] = useLocation()
+  const linkInvite = inviteFromPath(location)
+  const { state, status, ended, vote, setState } = usePartyState(linkInvite)
   const party = state?.party ?? null
+
+  // When the host makes a new link, guests already in carry on with it; keep
+  // the address in step so a reload, or sharing it on, still gets in.
+  const liveInvite = party?.inviteToken ?? null
+  useEffect(() => {
+    if (linkInvite && liveInvite && liveInvite !== linkInvite) {
+      navigate(partyInvitePath(liveInvite), { replace: true })
+    }
+  }, [linkInvite, liveInvite, navigate])
 
   return (
     <div className="min-h-dvh">
-      <PartyHeader party={party} status={status} />
-      {!state ? null : party ? (
+      <PartyHeader party={ended ? null : party} status={ended ? 'open' : status} />
+      {ended ? (
+        <PartyOver />
+      ) : !state ? null : party ? (
         <PartyQueue
           key={party.id}
+          state={state}
           party={party}
           isHost={state.isHost}
           vote={vote}
@@ -58,6 +84,27 @@ export function PartyPage() {
         <NoParty isHost={state.isHost} />
       )}
     </div>
+  )
+}
+
+/** iPhone or iPad, including iPadOS asking for desktop sites as a Mac. */
+function isAppleMobile(): boolean {
+  const ua = navigator.userAgent
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+}
+
+/** Hands the party to the iOS app, which joins it natively. */
+function OpenInApp({ invite }: { invite: string }) {
+  const href = `slipmat://party?url=${encodeURIComponent(window.location.origin)}&token=${encodeURIComponent(invite)}`
+  return (
+    <a
+      href={href}
+      title="Open in the Slipmat app"
+      className="flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
+    >
+      <Smartphone className="size-3.5" />
+      Open in app
+    </a>
   )
 }
 
@@ -83,11 +130,13 @@ function PartyHeader({ party, status }: { party: PartyView | null; status: Conne
             <p className="truncate text-muted-foreground text-xs">Party in {party.groupName}</p>
           )}
         </div>
-        {showDisconnected && (
+        {showDisconnected ? (
           <span className="flex shrink-0 items-center gap-1.5 text-destructive text-xs">
             <WifiOff className="size-3.5" />
             Reconnecting…
           </span>
+        ) : (
+          party && isAppleMobile() && <OpenInApp invite={partyInvite() ?? party.inviteToken} />
         )}
       </div>
     </header>
@@ -126,12 +175,31 @@ function NoParty({ isHost }: { isHost: boolean }) {
   )
 }
 
+/** The guest port turned the invite away: the party ended, or the link changed. */
+function PartyOver() {
+  return (
+    <main className="mx-auto flex min-h-[calc(100dvh-3.5rem)] max-w-md flex-col items-center justify-center gap-4 px-6 text-center">
+      <div className="flex size-16 items-center justify-center rounded-full bg-muted">
+        <PartyPopper className="size-8 text-muted-foreground" />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="font-semibold text-xl tracking-tight">This party’s over</h1>
+        <p className="text-muted-foreground text-sm">
+          Or the host has sent out a new link. If the music’s still going, ask them for it.
+        </p>
+      </div>
+    </main>
+  )
+}
+
 function PartyQueue({
+  state,
   party,
   isHost,
   vote,
   setState,
 }: {
+  state: PartyState
   party: PartyView
   isHost: boolean
   vote: (track: PartyTrack) => Promise<void>
@@ -280,7 +348,12 @@ function PartyQueue({
 
       {isHost && (
         <>
-          <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+          <InviteDialog
+            open={inviteOpen}
+            onOpenChange={setInviteOpen}
+            state={state}
+            onState={setState}
+          />
           <Dialog open={confirmEnd} onOpenChange={setConfirmEnd}>
             <DialogContent className="sm:max-w-sm">
               <DialogHeader>
