@@ -24,6 +24,8 @@ final class FakePartyServer: HTTPTransport, @unchecked Sendable {
   var unreachable = false
   /// Votes take this long to answer.
   var voteDelay: Duration = .zero
+  /// The party `POST /api/party/start` begins, when none is on.
+  var startable: PartyView?
 
   init(_ state: PartyState) { current = state }
 
@@ -39,6 +41,15 @@ final class FakePartyServer: HTTPTransport, @unchecked Sendable {
     }
     if unreachable { throw URLError(.cannotConnectToHost) }
     let path = request.url!.path()
+    if path == "/api/party/start", request.httpMethod == "POST" {
+      let refusal: String? = lock.withLock {
+        if current.party != nil { return "There’s already a party on" }
+        guard let startable else { return "A party needs music playing from the queue" }
+        current.party = startable
+        return nil
+      }
+      if let refusal { return reply(409, #"{"error":"party","message":"\#(refusal)"}"#) }
+    }
     if path == "/api/party/votes", request.httpMethod == "POST" {
       try await Task.sleep(for: voteDelay)
       if let voteFailure {
@@ -86,7 +97,7 @@ func makeParty(upcoming: [PartyTrack] = [
 @Suite struct PartyModelTests {
   @Test func decodesTheServersState() throws {
     let json = """
-      {"party":{"id":"x","presetId":"p","presetName":"Saturday","groupId":"RINCON_1",
+      {"party":{"id":"x","presetId":null,"presetName":"Party","groupId":"RINCON_1",
         "groupName":"Kitchen","transportState":"PAUSED_PLAYBACK","positionSeconds":null,
         "positionAt":"2026-12-12T17:21:37.262Z","current":null,
         "played":[{"id":"a","title":null,"artist":null,"album":null,"artUrl":null,
@@ -95,6 +106,8 @@ func makeParty(upcoming: [PartyTrack] = [
       """
     let state = try JSONDecoder.slipmat.decode(PartyState.self, from: Data(json.utf8))
     #expect(state.isHost)
+    #expect(state.party?.presetName == "Party")
+    #expect(state.party?.presetId == nil)
     #expect(state.party?.played.first?.title == nil)
     #expect(state.party?.positionAt.slipmatISOString == "2026-12-12T17:21:37.262Z")
     #expect(state.party?.hideExplicit == true)
@@ -247,5 +260,32 @@ func makeParty(upcoming: [PartyTrack] = [
     #expect(party.requests(to: "/api/party/tracks").isEmpty)
     #expect(session.party?.upcoming.first { $0.id == "t3" }?.votedByMe == true)
     session.suspend()
+  }
+
+  @Test func startsAPartyOnWhatsPlayingAsTheHost() async throws {
+    party.state = PartyState(party: nil, isHost: true)
+    var adopted = makeParty()
+    adopted.presetId = nil
+    adopted.presetName = "Party"
+    party.startable = adopted
+    let session = try makeSession()
+    try await session.startParty(groupID: "RINCON_DINING", hideExplicit: true, shuffle: false)
+    #expect(session.party?.id == "party1")
+    #expect(session.party?.presetId == nil)
+
+    let request = try #require(party.requests(to: "/api/party/start").first)
+    #expect(request.httpMethod == "POST")
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+    let body = try JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any]
+    #expect(body?["groupId"] as? String == "RINCON_DINING")
+    #expect(body?["hideExplicit"] as? Bool == true)
+    #expect(body?["shuffle"] as? Bool == false)
+  }
+
+  @Test func passesOnTheServersReasonForNotStartingAParty() async throws {
+    let session = try makeSession()
+    await #expect(throws: SlipmatAPIError.http(status: 409, message: "There’s already a party on")) {
+      try await session.startParty(groupID: "RINCON_KITCHEN", hideExplicit: false, shuffle: false)
+    }
   }
 }

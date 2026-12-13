@@ -11,6 +11,7 @@ struct NowPlayingView: View {
   @State private var showQueue = false
   @State private var showLyrics = false
   @State private var showVolume = false
+  @State private var showStartParty = false
   /// False for a moment after the screen comes into view. Whatever changed while it was hidden
   /// (a new track, its artwork) is then shown as it is, not faded in as if it just happened.
   @State private var settled = false
@@ -110,6 +111,11 @@ struct NowPlayingView: View {
     .onChange(of: group?.hasSong) { _, hasSong in
       if hasSong != true { showLyrics = false }
     }
+    .sheet(isPresented: $showStartParty) {
+      if let group {
+        StartPartySheet(group: group).preferredColorScheme(.dark)
+      }
+    }
     .sheet(isPresented: $showQueue) {
       if let group {
         QueueSheet(groupID: group.id, cached: model.cachedQueue(for: group.id))
@@ -159,6 +165,17 @@ struct NowPlayingView: View {
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("Party")
         .accessibilityHint("Shows the party queue")
+      } else if let group, model.canStartParty(on: group) {
+        Button {
+          showStartParty = true
+        } label: {
+          Image(systemName: "party.popper").font(.headline).frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Start Party")
+        .accessibilityHint("Lets guests vote on what plays next")
+        .accessibilityIdentifier("startParty")
       }
       if let group, group.hasSong {
         Button {

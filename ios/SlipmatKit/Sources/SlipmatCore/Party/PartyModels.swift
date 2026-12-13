@@ -17,7 +17,8 @@ public struct PartyState: Codable, Sendable, Hashable {
 
 public struct PartyView: Codable, Sendable, Hashable, Identifiable {
   public var id: String
-  public var presetId: String
+  /// The preset that started the party, or nil for one started on what was already playing.
+  public var presetId: String?
   public var presetName: String
   /// The coordinator zone of the group the party plays on.
   public var groupId: String
@@ -38,7 +39,7 @@ public struct PartyView: Codable, Sendable, Hashable, Identifiable {
   public var hideExplicit: Bool
 
   public init(
-    id: String, presetId: String, presetName: String, groupId: String, groupName: String,
+    id: String, presetId: String?, presetName: String, groupId: String, groupName: String,
     transportState: String, positionSeconds: Double?, positionAt: Date, current: PartyTrack?,
     played: [PartyTrack], upcoming: [PartyTrack], canAdd: Bool, hideExplicit: Bool
   ) {

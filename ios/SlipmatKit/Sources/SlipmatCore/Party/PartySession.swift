@@ -193,7 +193,18 @@ public final class PartySession {
     apply(try await api.partyRemove(trackID: trackID))
   }
 
-  /// Host only. The preset keeps playing; it just stops being a party.
+  /// Paired only, as it needs host rights. Turns what `groupID` is playing from its queue into a
+  /// party without stopping the music. Throws the server's refusal (a party already on, nothing
+  /// playing from the queue) as `SlipmatAPIError.http`, whose description is the server's message.
+  public func startParty(groupID: String, hideExplicit: Bool, shuffle: Bool) async throws {
+    guard connection.partyCredentials != nil, let api = currentAPI() else {
+      throw SlipmatAPIError.unauthorized("Pair with your Slipmat server to start a party.")
+    }
+    apply(
+      try await api.partyStart(groupID: groupID, hideExplicit: hideExplicit, shuffle: shuffle))
+  }
+
+  /// Host only. The music keeps playing; it just stops being a party.
   public func end() async throws {
     guard let api = currentAPI() else { return }
     apply(try await api.partyEnd())

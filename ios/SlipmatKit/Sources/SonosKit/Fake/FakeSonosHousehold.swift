@@ -12,12 +12,14 @@ import Synchronization
 /// Every protocol call is logged to `calls` (also when it fails), zones can be made unreachable,
 /// and `failNext(_:with:)` makes the next call of an action throw.
 public final class FakeSonosHousehold: SonosHousehold, Sendable {
-  /// Stable ids for the zones `demo()` seeds.
+  /// Stable ids for the zones `demo()` seeds. Kitchen, Living Room and Bedroom share their ids with
+  /// the server's fake (`packages/server/src/sonos/fake-demo.ts`), so a `-fake` app paired with a
+  /// `SLIPMAT_FAKE_SONOS=1` server names the same groups, as party mode needs.
   public enum ZoneID {
-    public static let kitchen = "RINCON_FAKEKITCHEN01400"
-    public static let diningRoom = "RINCON_FAKEDINING01400"
-    public static let livingRoom = "RINCON_FAKELIVING01400"
-    public static let bedroom = "RINCON_FAKEBEDROOM01400"
+    public static let kitchen = "RINCON_KITCHEN01400"
+    public static let diningRoom = "RINCON_DINING01400"
+    public static let livingRoom = "RINCON_LIVING01400"
+    public static let bedroom = "RINCON_BEDROOM01400"
   }
 
   /// One logged protocol call. `description` reads like `setGroupVolume(RINCON_…, 30)`.

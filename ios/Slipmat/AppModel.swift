@@ -251,6 +251,20 @@ final class AppModel {
     if let group = partyGroup { selectedZoneID = group.coordinatorZoneID }
   }
 
+  /// A paired host can turn what a group is playing from its queue into a party, while none is on.
+  func canStartParty(on group: SonosKit.Group) -> Bool {
+    server.isPaired && party.party == nil && group.playbackKind == .queue
+      && group.currentTrack != nil
+  }
+
+  /// Starts a party on `group` through the server, without stopping the music, and shows it.
+  func startParty(on group: SonosKit.Group, hideExplicit: Bool, shuffle: Bool) async throws {
+    try await party.startParty(
+      groupID: group.coordinatorZoneID, hideExplicit: hideExplicit, shuffle: shuffle)
+    touched(group)
+    openParty()
+  }
+
   func closeParty() {
     closedPartyID = party.party?.id
     openedPartyID = nil

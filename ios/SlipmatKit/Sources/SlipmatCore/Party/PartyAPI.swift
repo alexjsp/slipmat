@@ -25,6 +25,19 @@ extension SlipmatAPI {
     try await send("DELETE", "/api/party/tracks/\(escape(trackID))")
   }
 
+  /// Host only. Turns what the group is already playing from its queue into a party, without
+  /// stopping it. A member zone of the group is accepted as well as its coordinator.
+  func partyStart(groupID: String, hideExplicit: Bool, shuffle: Bool) async throws -> PartyState {
+    struct Body: Encodable {
+      var groupId: String
+      var hideExplicit: Bool
+      var shuffle: Bool
+    }
+    return try await send(
+      "POST", "/api/party/start",
+      body: Body(groupId: groupID, hideExplicit: hideExplicit, shuffle: shuffle))
+  }
+
   func partyEnd() async throws -> PartyState { try await send("POST", "/api/party/end") }
 
   /// The WebSocket for `/api/party/events`. The device goes in the query as well as the header,
