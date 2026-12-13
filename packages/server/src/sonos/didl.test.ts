@@ -16,8 +16,15 @@ describe('parseDidl', () => {
     expect(entries.map((e) => e.id)).toEqual(['FV:2/31', 'FV:2/27'])
   })
 
-  it('decodes titles', () => {
+  it('decodes titles, artists and albums', () => {
     expect(entries[0]?.title).toBe("Sunday's Chill Mix")
+    const [track] = parseDidl(
+      '<DIDL-Lite><item id="Q:0/1"><dc:title>September</dc:title><dc:creator>Earth, Wind &amp;amp; Fire</dc:creator><upnp:album>Hits &amp;amp; More</upnp:album></item></DIDL-Lite>'
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;'),
+    )
+    expect(track?.creator).toBe('Earth, Wind & Fire')
+    expect(track?.album).toBe('Hits & More')
   })
 
   it('keeps percent-encoding in res, which Sonos treats as significant', () => {

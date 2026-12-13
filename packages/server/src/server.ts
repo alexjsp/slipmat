@@ -27,6 +27,7 @@ import { registerSystemRoutes } from './routes/system.js'
 import { registerTriggerRoutes } from './routes/triggers.js'
 import { registerWebhookRoutes } from './routes/webhooks.js'
 import { SettingsStore } from './settings.js'
+import { AppleMusicAccount } from './sonos/apple-music.js'
 import { createDriver } from './sonos/create-driver.js'
 import type { SonosDriver } from './sonos/driver.js'
 import { SourceCache } from './sources/cache.js'
@@ -102,9 +103,14 @@ export async function buildServer({
   await registerSystemRoutes(app, { store, changes })
   await registerPlaybackRoutes(app, { driver, store })
 
+  const appleMusic = new AppleMusicAccount({ driver, settings })
+  appleMusic.start()
+  app.addHook('onClose', async () => appleMusic.stop())
+
   const resolver = new SourceResolver({
     driver,
     logger,
+    appleMusic,
     utilityZoneId: config.utilityZoneId,
     allowScratchQueueExpansion: config.allowQueueExpansion,
   })

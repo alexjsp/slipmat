@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLogger } from '../logger.js'
 import { FakeSonosDriver } from '../sonos/fake-driver.js'
 import { SystemStateStore } from '../state/store.js'
-import { appleSerialIn, PartyEngine } from './engine.js'
+import { PartyEngine } from './engine.js'
 import type { CatalogSong } from './itunes.js'
 
 // Everything here runs against the fake household.
@@ -295,15 +295,5 @@ describe('PartyEngine', () => {
     const order = upcoming()
     expect([...order].sort()).toEqual(['Song 2', 'Song 3', 'Song 4', 'Song 5'])
     expect((await speakerQueue()).slice(1)).toEqual(order.map((title) => title.split(' ')[1]))
-  })
-})
-
-describe('appleSerialIn', () => {
-  it('reads the account serial from Apple Music URIs only', () => {
-    expect(appleSerialIn(song(1))).toBe('2')
-    expect(appleSerialIn('x-sonosapi-hls-static:song%3a1?sid=204&amp;flags=8232&amp;sn=5')).toBe(
-      '5',
-    )
-    expect(appleSerialIn('x-sonos-spotify:spotify%3atrack%3a1?sid=9&flags=8224&sn=7')).toBeNull()
   })
 })

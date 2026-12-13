@@ -9,7 +9,7 @@ import {
 } from '@slipmat/shared'
 import type { Logger } from '../logger.js'
 import { compileBlocklist, isBlocked } from '../presets/blocklist.js'
-import { buildTrackMetadata } from '../sonos/didl.js'
+import { appleSerialIn, appleSong } from '../sonos/apple-music.js'
 import type { SonosDriver } from '../sonos/driver.js'
 import { isOwnQueueUri, trackIdentity } from '../sonos/uris.js'
 import type { SystemStateStore } from '../state/store.js'
@@ -24,8 +24,6 @@ import {
 } from './order.js'
 
 /** Apple Music, as Sonos numbers its services. */
-const APPLE_MUSIC_SID = '204'
-const APPLE_MUSIC_TOKEN = 'SA_RINCON52231_X_#Svc52231-0-Token'
 const STATE_KEY = 'party'
 const SERIAL_KEY = 'apple_music_serial'
 /**
@@ -339,16 +337,7 @@ export class PartyEngine {
 
     const serial = this.appleSerial()
     if (serial === null) throw new PartyError('Apple Music isn’t set up on this system yet', 409)
-    const uri = `x-sonos-http:song%3a${song.appleMusicId}.mp4?sid=${APPLE_MUSIC_SID}&flags=8232&sn=${serial}`
-    const metadata = buildTrackMetadata({
-      uri,
-      title: song.title,
-      creator: song.artist,
-      album: song.album,
-      albumArtUri: song.artUrl,
-      token: APPLE_MUSIC_TOKEN,
-      parentId: '1004206calbum%3a',
-    })
+    const { uri, metadata } = appleSong(song, serial)
     const entry: PartyEntry = {
       id: randomUUID(),
       uri,
@@ -637,14 +626,4 @@ function currentEntry(
   if (known) return known.id
   copies.sort((a, b) => Math.abs(a.index - (number - 1)) - Math.abs(b.index - (number - 1)))
   return copies[0]!.id
-}
-
-/** `sn` from an Apple Music URI (`…?sid=204&flags=8232&sn=2`). */
-export function appleSerialIn(uri: string): string | null {
-  const query = uri.split('?')[1]
-  if (!query) return null
-  const params = new URLSearchParams(query.replaceAll('&amp;', '&'))
-  if (params.get('sid') !== APPLE_MUSIC_SID) return null
-  const serial = params.get('sn')
-  return serial && /^\d+$/.test(serial) ? serial : null
 }
