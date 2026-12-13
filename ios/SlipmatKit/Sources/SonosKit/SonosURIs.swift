@@ -93,6 +93,10 @@ public enum SonosURIs {
     }
     if item.hasPrefix("librarytrack:") {
       let id = item.dropFirst("librarytrack:".count)
+      // A catalogue song added to the library: "a." and the catalogue ID.
+      if id.hasPrefix("a."), id.count > 2, id.dropFirst(2).allSatisfy(\.isNumber) {
+        return .catalog(String(id.dropFirst(2)))
+      }
       return id.isEmpty ? nil : .library(String(id))
     }
     return nil

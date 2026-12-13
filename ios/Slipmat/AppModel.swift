@@ -139,12 +139,14 @@ final class AppModel {
   private func prefetchArtwork() {
     guard let group = selectedGroup else { return }
     // The next track's too, so an optimistic skip shows its artwork at once.
-    let upcoming = upcomingQueueItem(after: group)?.track.artURL
-    for url in [group.currentTrack?.artURL, upcoming].compactMap(\.self)
-    where ArtworkCache.shared.cached(url) == nil && !prefetchedArtURLs.contains(url) {
+    let upcoming = upcomingQueueItem(after: group)?.track
+    for track in [group.currentTrack, upcoming].compactMap(\.self) {
+      guard let url = track.artURL, ArtworkCache.shared.cached(url) == nil,
+        !prefetchedArtURLs.contains(url)
+      else { continue }
       prefetchedArtURLs.insert(url)
       Task {
-        _ = await ArtworkCache.shared.load(url)
+        _ = await ArtworkCache.shared.load(url, for: track)
         prefetchedArtURLs.remove(url)
       }
     }

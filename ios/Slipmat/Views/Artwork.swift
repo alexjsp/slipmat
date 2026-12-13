@@ -1,4 +1,5 @@
 import CryptoKit
+import SonosKit
 import SwiftUI
 import UIKit
 
@@ -37,7 +38,10 @@ final class ArtworkCache {
     return artwork
   }
 
-  func load(_ url: URL) async -> Artwork? {
+  /// Artwork for `url`, a speaker's artwork address. Given the track it belongs to, an Apple
+  /// Music song's artwork is also asked of Apple directly, and whichever answers first is used
+  /// (and kept under `url`).
+  func load(_ url: URL, for track: SonosKit.Track? = nil) async -> Artwork? {
     if let hit = cached(url) { return hit }
     if let task = inFlight[url] { return await task.value }
     let task = Task<Artwork?, Never> {
@@ -47,7 +51,7 @@ final class ArtworkCache {
       {
         return artwork
       }
-      guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+      guard let data = await Self.fetch(url, orAppleMusicArtworkFor: track) else { return nil }
       return await Task.detached(priority: .userInitiated) {
         let artwork = Self.decode(data)
         if let artwork { Self.store(artwork, at: file) }
@@ -59,6 +63,30 @@ final class ArtworkCache {
     inFlight[url] = nil
     if let artwork { cache.setObject(Box(artwork), forKey: url as NSURL) }
     return artwork
+  }
+
+  /// The first of the two downloads to come back with an image.
+  private static func fetch(_ url: URL, orAppleMusicArtworkFor track: SonosKit.Track?) async -> Data? {
+    func download(_ url: URL) async -> Data? {
+      guard let (data, response) = try? await URLSession.shared.data(from: url),
+        (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, !data.isEmpty
+      else { return nil }
+      return data
+    }
+    return await withTaskGroup(of: Data?.self) { group in
+      group.addTask { await download(url) }
+      if let track {
+        group.addTask {
+          guard let apple = await AppleMusicArtwork.url(for: track) else { return nil }
+          return await download(apple)
+        }
+      }
+      for await data in group where data != nil {
+        group.cancelAll()
+        return data
+      }
+      return nil
+    }
   }
 
   // MARK: Disk

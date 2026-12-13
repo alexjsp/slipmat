@@ -5,6 +5,9 @@ import SwiftUI
 struct NowPlayingView: View {
   @Environment(AppModel.self) private var model
   @State private var artwork: Artwork?
+  /// Trails `artwork` past the placeholder, so the background keeps its colours while the next
+  /// track's artwork loads instead of dipping to the default ones in between.
+  @State private var backdropArtwork: Artwork?
   @State private var showQueue = false
   @State private var showLyrics = false
   @State private var showVolume = false
@@ -63,7 +66,7 @@ struct NowPlayingView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
-      ArtworkBackdrop(artwork: artwork, animate: group?.transportState.isActive ?? false)
+      ArtworkBackdrop(artwork: backdropArtwork, animate: group?.transportState.isActive ?? false)
     }
     .environment(\.colorScheme, .dark)
     // The backdrop is always dark, so a light tab bar over it reads poorly.
@@ -79,7 +82,11 @@ struct NowPlayingView: View {
       if let url = group?.currentTrack?.artURL, let hit = ArtworkCache.shared.cachedOrOnDisk(url) {
         artwork = hit
       }
+      backdropArtwork = artwork
       settle()
+    }
+    .onChange(of: artwork) { _, artwork in
+      if artwork != nil || group?.currentTrack?.artURL == nil { backdropArtwork = artwork }
     }
     .onDisappear { settled = false }
     .onChange(of: scenePhase) { _, phase in
@@ -87,7 +94,7 @@ struct NowPlayingView: View {
       if phase == .active, !settled { settle() }
     }
     .task(id: group?.currentTrack?.artURL) {
-      guard let url = group?.currentTrack?.artURL else {
+      guard let track = group?.currentTrack, let url = track.artURL else {
         withAnimation { artwork = nil }
         return
       }
@@ -95,8 +102,10 @@ struct NowPlayingView: View {
         artwork = hit
         return
       }
-      let loaded = await ArtworkCache.shared.load(url)
-      withAnimation(.easeInOut(duration: 0.6)) { artwork = loaded }
+      // The old track's artwork would look like the new one's; a placeholder while it loads.
+      withAnimation(.easeOut(duration: 0.2)) { artwork = nil }
+      let loaded = await ArtworkCache.shared.load(url, for: track)
+      withAnimation(.easeInOut(duration: 0.4)) { artwork = loaded }
     }
     // Keep Up Next current while this screen is showing: a new group, track or source is when the
     // queue is most likely to have changed under us.
