@@ -24,19 +24,13 @@ struct NowPlayingView: View {
         header(group)
         if let group {
           GeometryReader { geo in
-            // The controls below the artwork need about this much, gaps included; the artwork takes
-            // what's left up to the full width, and any spare height is shared out evenly between
-            // the gaps (see NowPlayingContent) rather than pooling at the bottom.
-            let reserved: CGFloat = 330
-            let side = max(160, min(geo.size.width - 48, geo.size.height - reserved))
             // One glass container, so the volume bar's capsule can morph into the panel's card.
             GlassEffectContainer(spacing: 0) {
             ScrollView {
               NowPlayingContent(
-                group: group, artwork: artwork, artworkSide: side, controlsHidden: showVolume,
+                group: group, artwork: artwork, height: geo.size.height, controlsHidden: showVolume,
                 volumeSpace: volumeSpace, openVolume: { setVolumePanel(true) })
                 .padding(.horizontal, 24)
-                .frame(minHeight: geo.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
             // The artwork backdrop is the whole screen: a frosted edge under the header, or the
@@ -187,29 +181,28 @@ struct NowPlayingView: View {
 private struct NowPlayingContent: View {
   var group: SonosKit.Group
   var artwork: Artwork?
-  var artworkSide: CGFloat
+  /// The height of the screen it has to fit.
+  var height: CGFloat
   /// The volume panel is covering the controls; keep their space but hide them.
   var controlsHidden: Bool
   var volumeSpace: Namespace.ID
   var openVolume: () -> Void
 
+  private static let insets = (top: CGFloat(8), bottom: CGFloat(16))
+
   var body: some View {
-    // Equal flexible gaps between every piece, so the layout breathes the same on any height.
-    VStack(spacing: 0) {
+    let duration = group.playbackKind == .queue ? group.currentTrack?.duration ?? 0 : 0
+    let gap = NowPlayingLayout.Gap(min: 16, max: .infinity)
+    // The scrubber's time labels already leave space under the bar, so a full gap after it would
+    // look bigger than the rest.
+    let gaps = duration > 0 ? [gap, gap, .init(min: 4, max: 10), gap] : [gap, gap, gap]
+    NowPlayingLayout(height: height - Self.insets.top - Self.insets.bottom, gaps: gaps) {
       ArtworkHero(group: group, artwork: artwork)
-        .frame(width: artworkSide, height: artworkSide)
-      gap
       TrackTitle(group: group)
         .hiddenUnderPanel(controlsHidden)
-      if group.playbackKind == .queue, let duration = group.currentTrack?.duration, duration > 0 {
-        gap
+      if duration > 0 {
         ProgressScrubber(group: group, duration: duration)
           .hiddenUnderPanel(controlsHidden)
-        // The scrubber's time labels already leave space under the bar, so a full gap here would
-        // look bigger than the rest.
-        Spacer(minLength: 4).frame(maxHeight: 10)
-      } else {
-        gap
       }
       // Its own glass container: the play button's glass then fades with the rest while the volume
       // panel is open, instead of being drawn by the outer container regardless.
@@ -217,7 +210,6 @@ private struct NowPlayingContent: View {
         TransportControls(group: group)
       }
       .hiddenUnderPanel(controlsHidden)
-      gap
       // Leaves the tree while the panel is open, which is what lets its glass morph into the
       // panel's; the frame keeps the layout from jumping.
       ZStack {
@@ -227,13 +219,78 @@ private struct NowPlayingContent: View {
       }
       .frame(height: 56)
     }
-    .padding(.top, 8)
-    .padding(.bottom, 16)
+    .padding(.top, Self.insets.top)
+    .padding(.bottom, Self.insets.bottom)
   }
 }
 
-extension NowPlayingContent {
-  fileprivate var gap: some View { Spacer(minLength: 16) }
+/// Now Playing's column: square artwork first, then the controls. The controls take the height
+/// they need, whatever the title's length or the text size, and the artwork takes what's left of
+/// the screen (up to the full width), so everything fits on any phone. Height to spare goes
+/// evenly into the gaps rather than pooling at the bottom. Only when even small artwork won't fit
+/// does the column grow past `height`, and the scroll view it sits in takes over.
+struct NowPlayingLayout: Layout {
+  struct Gap {
+    var min: CGFloat
+    var max: CGFloat
+  }
+
+  var height: CGFloat
+  /// Between each pair of subviews, in order.
+  var gaps: [Gap]
+  var minimumArtwork: CGFloat = 120
+
+  private struct Plan {
+    var side: CGFloat
+    var heights: [CGFloat]
+    var gaps: [CGFloat]
+    var total: CGFloat { side + heights.dropFirst().reduce(0, +) + gaps.reduce(0, +) }
+  }
+
+  private func plan(width: CGFloat, subviews: Subviews) -> Plan {
+    let heights = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }
+    let gaps = subviews.indices.dropLast().map { $0 < self.gaps.count ? self.gaps[$0] : Gap(min: 16, max: .infinity) }
+    let controls = heights.dropFirst().reduce(0, +)
+    let side = max(minimumArtwork, min(width, height - controls - gaps.map(\.min).reduce(0, +)))
+    // Share what's spare evenly, topping up the capped gaps first and handing their excess on.
+    var spare = max(0, height - controls - side - gaps.map(\.min).reduce(0, +))
+    var sizes = gaps.map(\.min)
+    var open = Array(gaps.indices)
+    while spare > 0.5, !open.isEmpty {
+      let share = spare / CGFloat(open.count)
+      for i in open {
+        let add = min(share, gaps[i].max - sizes[i])
+        sizes[i] += add
+        spare -= add
+      }
+      open.removeAll { sizes[$0] >= gaps[$0].max }
+    }
+    return Plan(side: side, heights: heights, gaps: sizes)
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = proposal.width ?? 360
+    return CGSize(width: width, height: max(height, plan(width: width, subviews: subviews).total))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let plan = plan(width: bounds.width, subviews: subviews)
+    var y = bounds.minY
+    for (i, subview) in subviews.enumerated() {
+      if i == 0 {
+        subview.place(
+          at: CGPoint(x: bounds.midX, y: y), anchor: .top,
+          proposal: .init(width: plan.side, height: plan.side))
+        y += plan.side
+      } else {
+        subview.place(
+          at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+          proposal: .init(width: bounds.width, height: plan.heights[i]))
+        y += plan.heights[i]
+      }
+      if i < plan.gaps.count { y += plan.gaps[i] }
+    }
+  }
 }
 
 extension View {
