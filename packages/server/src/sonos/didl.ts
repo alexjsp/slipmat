@@ -88,7 +88,8 @@ export function parseDidl(encoded: string): DidlEntry[] {
       res: resBlock?.[1] ? decodeEntities(resBlock[1]) : null,
       protocolInfo: resBlock ? attribute(resBlock[0], 'protocolInfo') : null,
       upnpClass: tagContent(body, 'upnp:class'),
-      albumArtUri: tagContent(body, 'upnp:albumArtURI'),
+      // Escaped like any text: `/getaa?s=1&amp;u=…` must reach the speaker as `&`.
+      albumArtUri: decodedTag(body, 'upnp:albumArtURI'),
       creator: decodedTag(body, 'dc:creator'),
       album: decodedTag(body, 'upnp:album'),
       resMD: rawResMD,
