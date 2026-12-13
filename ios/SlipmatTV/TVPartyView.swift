@@ -38,8 +38,8 @@ struct TVPartyView: View {
         Text(url.absoluteString.replacing(/^https?:\/\//, with: ""))
           .font(.system(size: 22, design: .monospaced))
           .foregroundStyle(.white.opacity(0.55))
-          .multilineTextAlignment(.center)
-          .lineLimit(3)
+          .lineLimit(1)
+          .minimumScaleFactor(0.6)
       }
     }
     .padding(60)

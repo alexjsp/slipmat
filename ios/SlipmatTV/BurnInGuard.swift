@@ -22,7 +22,11 @@ struct BurnInGuard<Content: View>: View {
 
   var body: some View {
     content(swapped)
-      .offset(drift)
+      // Laid out once for the whole screen, then drawn shifted. `.offset` would move the view in
+      // the window, which changes how much of the safe area it overlaps, and so reflows it: the
+      // drift came out several times bigger and rewrapped text. `visualEffect` only moves pixels.
+      .ignoresSafeArea()
+      .visualEffect { [drift] view, _ in view.offset(drift) }
       .task {
         var drifts = 0
         while !Task.isCancelled {

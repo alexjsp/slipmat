@@ -1,4 +1,3 @@
-import { BlockList, isIPv4 } from 'node:net'
 import {
   PARTY_DEVICE_HEADER,
   PARTY_INVITE_HEADER,
@@ -11,6 +10,7 @@ import {
 } from '@slipmat/shared'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { isHomeAddress } from '../home-network.js'
 import type { Logger } from '../logger.js'
 import { type PartyEngine, PartyError } from '../party/engine.js'
 import { type ITunesCatalog, RateLimiter } from '../party/itunes.js'
@@ -44,20 +44,6 @@ export type PartyRoutesDeps = {
 )
 
 // IPv4 private, loopback and link-local ranges, and their IPv6 counterparts.
-const homeNetwork = new BlockList()
-for (const [address, prefix] of [
-  ['10.0.0.0', 8],
-  ['172.16.0.0', 12],
-  ['192.168.0.0', 16],
-  ['127.0.0.0', 8],
-  ['169.254.0.0', 16],
-] as const) {
-  homeNetwork.addSubnet(address, prefix, 'ipv4')
-}
-homeNetwork.addSubnet('fc00::', 7, 'ipv6')
-homeNetwork.addSubnet('fe80::', 10, 'ipv6')
-homeNetwork.addAddress('::1', 'ipv6')
-
 /**
  * Straight from a device on the home network: a private address, and no sign
  * of a proxy in between. A reverse proxy is on the home network too, but says
@@ -67,9 +53,7 @@ export function fromHomeNetwork(request: FastifyRequest): boolean {
   const { headers } = request
   if (headers['x-forwarded-for'] || headers.forwarded || headers['x-real-ip']) return false
   const raw = request.socket.remoteAddress
-  if (!raw) return false
-  const address = raw.startsWith('::ffff:') ? raw.slice('::ffff:'.length) : raw
-  return homeNetwork.check(address, isIPv4(address) ? 'ipv4' : 'ipv6')
+  return raw ? isHomeAddress(raw) : false
 }
 
 const PARTY_OVER = 'This party is over, or the host has changed the invite link'
