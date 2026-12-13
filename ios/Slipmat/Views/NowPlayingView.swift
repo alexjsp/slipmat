@@ -326,7 +326,9 @@ private struct ProgressScrubber: View {
   @State private var dragValue: Double?
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 0.5)) { context in
+    // Tick when the displayed second changes rather than on a timer of our own, or the clock
+    // drifts against the track and seconds come out long and short.
+    TimelineView(.periodic(from: secondBoundary, by: 1)) { context in
       let position = dragValue ?? (group.position(at: context.date) ?? 0)
       VStack(spacing: 6) {
         GlassSlider(
@@ -342,14 +344,21 @@ private struct ProgressScrubber: View {
             }
           })
         HStack {
-          Text(Self.format(position))
+          Text(Self.format(position.rounded(.down)))
           Spacer()
-          Text("-" + Self.format(max(0, duration - position)))
+          Text("-" + Self.format(max(0, duration.rounded() - position.rounded(.down))))
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(.white.opacity(0.6))
       }
     }
+  }
+
+  /// A moment just after the position crossed a whole second.
+  private var secondBoundary: Date {
+    guard let position = group.position else { return .now }
+    let fraction = position - position.rounded(.down)
+    return group.positionUpdatedAt.addingTimeInterval(1 - fraction + 0.02)
   }
 
   static func format(_ seconds: TimeInterval) -> String {
@@ -506,7 +515,8 @@ struct GlassSlider: View {
       )
     }
     .frame(height: max(expandedHeight, 28))
-    .sensoryFeedback(.selection, trigger: Int(value * 20))
+    // Only while dragging: the value also moves as a song plays, and that shouldn't buzz.
+    .sensoryFeedback(.selection, trigger: Int(value * 20)) { _, _ in active }
   }
 }
 

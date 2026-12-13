@@ -524,6 +524,10 @@ actor HouseholdEngine {
 
   private func applyPositionInfo(_ out: [String: String], to runtime: inout GroupRuntime, baseURL: URL) {
     let uri = out["TrackURI"].flatMap { $0.isEmpty ? nil : $0 }
+    let now = Date()
+    let previous = runtime.transportState == .playing && runtime.trackURI == uri
+      ? runtime.position.map { $0 + now.timeIntervalSince(runtime.positionUpdatedAt) }
+      : nil
     let entry = out["TrackMetaData"].flatMap { DIDL.parse($0).first }
     runtime.trackURI = uri
     let station = runtime.track?.title
@@ -534,8 +538,22 @@ actor HouseholdEngine {
       runtime.track?.title = station
     }
     runtime.queueTrackNumber = out["Track"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
-    runtime.position = SonosTime.parse(out["RelTime"])
-    runtime.positionUpdatedAt = Date()
+    runtime.position = SonosTime.parse(out["RelTime"]).map {
+      Self.smoothedPosition(reported: $0, extrapolated: previous)
+    }
+    runtime.positionUpdatedAt = now
+  }
+
+  /// Sonos reports elapsed time in whole seconds, cut off rather than rounded, so the true
+  /// position is somewhere in `reported..<reported + 1`. Re-anchoring to each report shifts the
+  /// clock by up to a second every poll and the displayed time ticks unevenly; instead keep the
+  /// running extrapolation, nudged just enough to stay inside that window. A position well
+  /// outside it means a seek or a new track, so take the report.
+  static func smoothedPosition(reported: TimeInterval, extrapolated: TimeInterval?) -> TimeInterval {
+    guard let extrapolated, extrapolated > reported - 1, extrapolated < reported + 2 else {
+      return reported
+    }
+    return min(max(extrapolated, reported), reported + 0.99)
   }
 
   static func transportState(_ value: String) -> TransportState {

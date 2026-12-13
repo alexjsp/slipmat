@@ -419,3 +419,23 @@ private let kitchenURL = URL(string: "http://10.10.10.20:1400")!
     #expect(XMLEntities.decode("caf&#233; &#x2019;") == "café ’")
   }
 }
+
+@Suite struct PositionSmoothingTests {
+  let smooth = HouseholdEngine.smoothedPosition
+
+  @Test func keepsTheRunningClockWhenItFitsTheReport() {
+    // The speaker truncates, so 42.6s of play reads as 42.
+    #expect(smooth(42, 42.6) == 42.6)
+  }
+
+  @Test func nudgesTheClockIntoTheReportedSecond() {
+    #expect(smooth(42, 41.7) == 42)
+    #expect(smooth(42, 43.4) == 42.99)
+  }
+
+  @Test func takesTheReportAfterASeekOrWithoutAClock() {
+    #expect(smooth(120, 42.6) == 120)
+    #expect(smooth(10, 42.6) == 10)
+    #expect(smooth(42, nil) == 42)
+  }
+}
