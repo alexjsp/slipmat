@@ -156,6 +156,16 @@ private struct PartyQueue: View {
   var party: PartyView
 
   private static let currentID = "party-current"
+  /// How near its natural spot the current song can come to rest and still be pulled the rest
+  /// of the way: a little under one played row, so scrolling up to read them still works.
+  private static let snapDistance: CGFloat = 56
+
+  /// Where the current card's top and the list's top are on screen, and how far apart they were
+  /// the last time the list put the card in its natural spot. The gap is measured rather than
+  /// worked out, because the list's own spacing decides it.
+  @State private var cardTop: CGFloat?
+  @State private var listTop: CGFloat = 0
+  @State private var naturalGap: CGFloat?
 
   var body: some View {
     let session = model.party
@@ -166,6 +176,13 @@ private struct PartyQueue: View {
             .partyRow()
         }
         CurrentCard(party: party, isHost: session.isHost)
+          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+            cardTop = $0
+          }
+          // A row scrolled out of sight stops reporting where it is.
+          .onScrollVisibilityChange(threshold: 0.01) { visible in
+            if !visible { cardTop = nil }
+          }
           .partyRow(vertical: 10)
           .id(Self.currentID)
         if party.upcoming.isEmpty {
@@ -207,12 +224,35 @@ private struct PartyQueue: View {
       .scrollEdgeEffectHidden(true, for: .top)
       .animation(.spring(response: 0.45, dampingFraction: 0.82), value: party.upcoming.map(\.id))
       .animation(.spring(response: 0.45, dampingFraction: 0.82), value: party.played.map(\.id))
-      .onAppear { proxy.scrollTo(Self.currentID, anchor: .top) }
-      // A new song moves the last one up into Played; keep the current one at the top.
-      .onChange(of: party.current?.id) {
-        withAnimation(.snappy) { proxy.scrollTo(Self.currentID, anchor: .top) }
+      .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+        listTop = $0
       }
-      .onChange(of: party.id) { proxy.scrollTo(Self.currentID, anchor: .top) }
+      // Coming to rest just short of (or just past) the opening position looks like a mistake,
+      // so finish the job. Further away, the person meant to be there.
+      .onScrollPhaseChange { _, phase in
+        guard phase == .idle, let cardTop, let naturalGap else { return }
+        let distance = cardTop - listTop - naturalGap
+        if abs(distance) > 1, abs(distance) < Self.snapDistance {
+          settle(proxy, animated: true)
+        }
+      }
+      .onAppear { settle(proxy, animated: false) }
+      // A new song moves the last one up into Played; keep the current one at the top.
+      .onChange(of: party.current?.id) { settle(proxy, animated: true) }
+      .onChange(of: party.id) { settle(proxy, animated: false) }
+    }
+  }
+
+  /// Put the current song at the top, then note where that left it once it has settled.
+  private func settle(_ proxy: ScrollViewProxy, animated: Bool) {
+    if animated {
+      withAnimation(.snappy) { proxy.scrollTo(Self.currentID, anchor: .top) }
+    } else {
+      proxy.scrollTo(Self.currentID, anchor: .top)
+    }
+    Task {
+      try? await Task.sleep(for: .milliseconds(500))
+      if let cardTop { naturalGap = cardTop - listTop }
     }
   }
 
