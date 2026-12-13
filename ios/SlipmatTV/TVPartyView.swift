@@ -8,8 +8,9 @@ struct TVPartyView: View {
   var party: PartyView
   var swapped: Bool
 
-  /// As many as fit on screen at a size you can read from the sofa.
-  private let upcomingShown = 6
+  /// As many as fit on screen at a size you can read from the sofa. Six, with the song and the
+  /// margins, came to more than the screen's 1080 points, and pushed everything off the top.
+  private let upcomingShown = 5
 
   var body: some View {
     SwappableSplit(swapped: swapped, leadingFraction: 0.34) {
@@ -43,7 +44,8 @@ struct TVPartyView: View {
     }
     .padding(60)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(.white.opacity(0.04))
+    // Past the screen's edges, so drifting never shows a gap along them.
+    .background(Color.white.opacity(0.04).padding(-40))
   }
 
   private var queue: some View {
@@ -51,7 +53,7 @@ struct TVPartyView: View {
       if let track = party.current {
         HStack(spacing: 48) {
           TVArtwork(url: model.party.artURL(track), cornerRadius: 22)
-            .frame(width: 280, height: 280)
+            .frame(width: 260, height: 260)
             .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
           VStack(alignment: .leading, spacing: 12) {
             Text("Now playing · \(party.groupName)")
@@ -95,6 +97,8 @@ struct TVPartyView: View {
     .padding(.horizontal, 80)
     .padding(.vertical, 70)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    // Anything that still doesn't fit is cut off at the bottom rather than pushing the top off.
+    .clipped()
   }
 }
 
