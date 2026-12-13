@@ -1,3 +1,4 @@
+import { BlockList, isIPv4 } from 'node:net'
 import {
   PARTY_DEVICE_HEADER,
   PARTY_INVITE_HEADER,
@@ -41,6 +42,35 @@ export type PartyRoutesDeps = {
       instance: string
     }
 )
+
+// IPv4 private, loopback and link-local ranges, and their IPv6 counterparts.
+const homeNetwork = new BlockList()
+for (const [address, prefix] of [
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+] as const) {
+  homeNetwork.addSubnet(address, prefix, 'ipv4')
+}
+homeNetwork.addSubnet('fc00::', 7, 'ipv6')
+homeNetwork.addSubnet('fe80::', 10, 'ipv6')
+homeNetwork.addAddress('::1', 'ipv6')
+
+/**
+ * Straight from a device on the home network: a private address, and no sign
+ * of a proxy in between. A reverse proxy is on the home network too, but says
+ * who it's passing on, and that's someone out on the internet.
+ */
+export function fromHomeNetwork(request: FastifyRequest): boolean {
+  const { headers } = request
+  if (headers['x-forwarded-for'] || headers.forwarded || headers['x-real-ip']) return false
+  const raw = request.socket.remoteAddress
+  if (!raw) return false
+  const address = raw.startsWith('::ffff:') ? raw.slice('::ffff:'.length) : raw
+  return homeNetwork.check(address, isIPv4(address) ? 'ipv4' : 'ipv6')
+}
 
 const PARTY_OVER = 'This party is over, or the host has changed the invite link'
 
@@ -128,11 +158,13 @@ export async function registerPartyRoutes(app: FastifyInstance, deps: PartyRoute
 
   if (deps.mode === 'home') {
     // Someone who isn't signed in is a guest here too, so needs the invite,
-    // or a password would keep out everything but the party. Without a
-    // password everyone counts as signed in, as on the rest of this port.
+    // or a password would keep out everything but the party, unless they're
+    // on the home network itself (an app that found Slipmat with Bonjour).
+    // Without a password everyone counts as signed in, as on the rest of this
+    // port.
     app.addHook('onRequest', async (request, reply) => {
       const route = request.routeOptions.url
-      if (!route?.startsWith('/api/party') || isHost(request)) return
+      if (!route?.startsWith('/api/party') || isHost(request) || fromHomeNetwork(request)) return
       const token = inviteFrom(request)
       if (party.acceptsInvite(token)) return
       if (token === null) {

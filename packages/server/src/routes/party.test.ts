@@ -129,9 +129,17 @@ describe('party routes', () => {
     expect(await state({}, session)).toEqual({ party: null, isHost: true, publicUrl: null })
   })
 
-  it('keeps the party to the signed in and those with its invite', async () => {
+  it('keeps the party to the signed in, the home network, and those with its invite', async () => {
+    // Through the reverse proxy, from somewhere on the internet.
+    const outside = { remoteAddress: '10.10.10.1' }
+    const proxied = { 'x-forwarded-for': '203.0.113.9' }
     const asked = (headers: Record<string, string>) =>
-      app.inject({ method: 'GET', url: '/api/party', headers })
+      app.inject({
+        method: 'GET',
+        url: '/api/party',
+        headers: { ...proxied, ...headers },
+        ...outside,
+      })
     expect((await asked(DEVICE)).statusCode).toBe(401)
     await startParty()
 
@@ -141,10 +149,28 @@ describe('party routes', () => {
     const voted = await app.inject({
       method: 'POST',
       url: '/api/party/votes',
-      headers: DEVICE,
+      headers: { ...proxied, ...DEVICE },
       payload: { trackId: (await state()).party!.upcoming[0]!.id },
+      ...outside,
     })
     expect(voted.statusCode).toBe(401)
+
+    // Straight from a phone on the Wi-Fi, as an app that found Slipmat with Bonjour.
+    const atHome = await app.inject({
+      method: 'GET',
+      url: '/api/party',
+      headers: DEVICE,
+      remoteAddress: '192.168.1.40',
+    })
+    expect(atHome.statusCode).toBe(200)
+    expect(atHome.json().isHost).toBe(false)
+    const fromAfar = await app.inject({
+      method: 'GET',
+      url: '/api/party',
+      headers: DEVICE,
+      remoteAddress: '203.0.113.9',
+    })
+    expect(fromAfar.statusCode).toBe(401)
   })
 
   it('shows those not signed in only the party’s own artwork', async () => {
@@ -286,7 +312,7 @@ describe('party routes', () => {
       headers: DEVICE,
       payload,
     })
-    expect(asGuest.statusCode).toBe(401)
+    expect(asGuest.statusCode).toBe(403)
 
     const asHost = await app.inject({
       method: 'POST',
