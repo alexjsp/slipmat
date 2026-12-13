@@ -34,8 +34,8 @@ function isPublicRoute(route: string | undefined): boolean {
     // How a device gets its token; it checks the password itself when one is set.
     route === '/api/devices/pair' ||
     route === '/api/health' ||
-    // Party guests aren't signed in. The routes check for the host themselves
-    // where it matters; artwork is the speaker's album art.
+    // Party guests aren't signed in. The routes ask for the invite instead, and
+    // the artwork route shows guests only the party's own.
     route === '/api/party' ||
     route.startsWith('/api/party/') ||
     route === '/api/art' ||

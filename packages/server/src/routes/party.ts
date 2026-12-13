@@ -42,6 +42,16 @@ export type PartyRoutesDeps = {
     }
 )
 
+const PARTY_OVER = 'This party is over, or the host has changed the invite link'
+
+/** The invite token a request carries: a header, or `?invite=` where it can't send one. */
+function inviteFrom(request: FastifyRequest): string | null {
+  const query = request.query as { invite?: unknown } | undefined
+  const raw = request.headers[PARTY_INVITE_HEADER] ?? query?.invite
+  const token = Array.isArray(raw) ? raw[0] : raw
+  return typeof token === 'string' && token ? token : null
+}
+
 const artQuerySchema = z.object({ zone: z.string().min(1), path: z.string().min(1) })
 
 /**
@@ -102,14 +112,8 @@ export async function registerPartyRoutes(app: FastifyInstance, deps: PartyRoute
     app.addHook('onRequest', async (request, reply) => {
       const route = request.routeOptions.url
       if (!route?.startsWith('/api/party') || route === REACHABLE_PATH) return
-      const query = request.query as { invite?: unknown } | undefined
-      const raw = request.headers[PARTY_INVITE_HEADER] ?? query?.invite
-      const token = Array.isArray(raw) ? raw[0] : raw
-      if (!party.acceptsInvite(typeof token === 'string' ? token : null)) {
-        return reply.status(404).send({
-          error: 'party',
-          message: 'This party is over, or the host has changed the invite link',
-        })
+      if (!party.acceptsInvite(inviteFrom(request))) {
+        return reply.status(404).send({ error: 'party', message: PARTY_OVER })
       }
     })
 
@@ -119,6 +123,22 @@ export async function registerPartyRoutes(app: FastifyInstance, deps: PartyRoute
         return reply.status(404).send({ error: 'not_found', message: 'Artwork unavailable' })
       }
       return serveArt(art, query.data.zone, query.data.path, reply)
+    })
+  }
+
+  if (deps.mode === 'home') {
+    // Someone who isn't signed in is a guest here too, so needs the invite,
+    // or a password would keep out everything but the party. Without a
+    // password everyone counts as signed in, as on the rest of this port.
+    app.addHook('onRequest', async (request, reply) => {
+      const route = request.routeOptions.url
+      if (!route?.startsWith('/api/party') || isHost(request)) return
+      const token = inviteFrom(request)
+      if (party.acceptsInvite(token)) return
+      if (token === null) {
+        return reply.status(401).send({ error: 'unauthorized', message: 'Sign in required' })
+      }
+      return reply.status(404).send({ error: 'party', message: PARTY_OVER })
     })
   }
 

@@ -5,6 +5,7 @@ import { Route, Switch, useLocation } from 'wouter'
 import { App } from './App.tsx'
 import { AuthGate } from './components/auth-gate.tsx'
 import { Toaster } from './components/ui/sonner.tsx'
+import { inviteFromPath } from './lib/party.ts'
 import './index.css'
 import { PartyPage } from './pages/party.tsx'
 import { PartyTvPage } from './pages/party-tv.tsx'
@@ -18,14 +19,15 @@ const root = document.getElementById('root')
 if (!root) throw new Error('missing #root')
 
 /**
- * The party pages sit outside the sign-in gate: guests scan a QR code and have
- * no password. Everything they call is public on the server too, and the host
- * extras are decided there, not here.
+ * A party page opened from an invite link sits outside the sign-in gate:
+ * guests scan a QR code and have no password, and the invite in the address
+ * lets them in on the server. Without one (the TV page, or the bare party
+ * page), it's the host's, behind the password like the rest.
  */
 function Root() {
   const [location] = useLocation()
   if (location === '/party' || location.startsWith('/party/')) {
-    return (
+    const party = (
       <Switch>
         <Route path="/party/tv">
           <PartyTvPage />
@@ -35,6 +37,7 @@ function Root() {
         </Route>
       </Switch>
     )
+    return inviteFromPath(location) ? party : <AuthGate>{party}</AuthGate>
   }
   return (
     <AuthGate>

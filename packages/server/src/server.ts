@@ -144,7 +144,13 @@ export async function buildServer({
       return art.get(zoneId, path)
     },
   }
-  await registerPlaybackRoutes(app, { driver, store, art: artForPages })
+  let partyShowsArt = (_zone: string, _path: string) => false
+  await registerPlaybackRoutes(app, {
+    driver,
+    store,
+    art: artForPages,
+    mayShowArt: (request, zone, path) => auth.isSignedIn(request) || partyShowsArt(zone, path),
+  })
 
   const appleMusic = new AppleMusicAccount({ driver, settings })
   appleMusic.start()
@@ -179,6 +185,7 @@ export async function buildServer({
   // Guests scroll through what's coming up; have its art ready before they do.
   party.on('change', () => art.warm(party.artComingUp()))
   wantArt = (path) => party.artWanted(path)
+  partyShowsArt = (zone, path) => party.showsArt(zone, path)
 
   const engine = new ActivationEngine({
     db,

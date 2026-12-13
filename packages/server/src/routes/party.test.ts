@@ -10,7 +10,9 @@ import { FakeSonosDriver } from '../sonos/fake-driver.js'
 // canned answer, so nothing here reaches a speaker or the internet.
 const KITCHEN = 'RINCON_KITCHEN01400'
 const song = (n: number) => `x-sonos-http:song%3a${n}.mp4?sid=204&flags=8232&sn=2`
-const GUEST = { 'x-slipmat-device': 'guest-device-1' }
+const DEVICE = { 'x-slipmat-device': 'guest-device-1' }
+/** A guest on the home port: their device, and the invite once a party starts. */
+const GUEST: Record<string, string> = { ...DEVICE }
 /** One source that expands into five songs, as a playlist does. */
 const PLAYLIST = 'x-rincon-cpcontainer:1006206cplaylist%3apl.party?sid=204&flags=8300&sn=2'
 
@@ -77,10 +79,12 @@ describe('party routes', () => {
     expect(activated.statusCode).toBe(200)
     // Let the queue fill and the party read it.
     for (let i = 0; i < 40; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+    GUEST['x-slipmat-invite'] = (await state({}, session)).party!.inviteToken
     return id
   }
 
   beforeEach(async () => {
+    delete GUEST['x-slipmat-invite']
     appleCalls = []
     driver = new FakeSonosDriver()
     driver.setContainerContents(
@@ -122,7 +126,37 @@ describe('party routes', () => {
   })
 
   it('shows no party until a party preset plays', async () => {
-    expect(await state()).toEqual({ party: null, isHost: false, publicUrl: null })
+    expect(await state({}, session)).toEqual({ party: null, isHost: true, publicUrl: null })
+  })
+
+  it('keeps the party to the signed in and those with its invite', async () => {
+    const asked = (headers: Record<string, string>) =>
+      app.inject({ method: 'GET', url: '/api/party', headers })
+    expect((await asked(DEVICE)).statusCode).toBe(401)
+    await startParty()
+
+    expect((await asked(DEVICE)).statusCode).toBe(401)
+    expect((await asked({ ...DEVICE, 'x-slipmat-invite': 'not-the-token' })).statusCode).toBe(404)
+    expect((await asked(GUEST)).statusCode).toBe(200)
+    const voted = await app.inject({
+      method: 'POST',
+      url: '/api/party/votes',
+      headers: DEVICE,
+      payload: { trackId: (await state()).party!.upcoming[0]!.id },
+    })
+    expect(voted.statusCode).toBe(401)
+  })
+
+  it('shows those not signed in only the party’s own artwork', async () => {
+    await startParty()
+    const art = (await state()).party!.current!.artUrl!
+    const shown = await app.inject({ method: 'GET', url: art })
+    expect(shown.statusCode).not.toBe(404)
+    const other = `/api/art?zone=${KITCHEN}&path=${encodeURIComponent('/getaa?s=1&u=secret')}`
+    expect((await app.inject({ method: 'GET', url: other })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'GET', url: other, cookies: session })).statusCode).not.toBe(
+      404,
+    )
   })
 
   it('lets guests see and vote without signing in', async () => {
@@ -152,6 +186,7 @@ describe('party routes', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/party/votes',
+      headers: { 'x-slipmat-invite': GUEST['x-slipmat-invite']! },
       payload: { trackId: party!.upcoming[0]!.id },
     })
     expect(res.statusCode).toBe(400)
@@ -248,10 +283,10 @@ describe('party routes', () => {
     const asGuest = await app.inject({
       method: 'POST',
       url: '/api/party/start',
-      headers: GUEST,
+      headers: DEVICE,
       payload,
     })
-    expect(asGuest.statusCode).toBe(403)
+    expect(asGuest.statusCode).toBe(401)
 
     const asHost = await app.inject({
       method: 'POST',
@@ -283,7 +318,7 @@ describe('party routes', () => {
       url: `/api/presets/${other.json().preset.id}/activate`,
       cookies: session,
     })
-    expect((await state()).party).toBeNull()
+    expect((await state({}, session)).party).toBeNull()
   })
 
   describe('through the guest port', () => {
@@ -295,7 +330,7 @@ describe('party routes', () => {
       await startParty()
       const token = await inviteToken()
 
-      const without = await guestPort().inject({ method: 'GET', url: '/api/party', headers: GUEST })
+      const without = await guestPort().inject({ method: 'GET', url: '/api/party', headers: DEVICE })
       expect(without.statusCode).toBe(404)
       const wrong = await guestPort().inject({
         method: 'GET',
