@@ -661,6 +661,15 @@ export class PartyEngine {
     const number = playing?.queueTrackNumber ?? null
     const currentId = currentEntry(record, number, playing?.currentTrackUri ?? null)
     if (currentId !== record.currentId) this.moveOn(record, currentId)
+    // The queue doesn't say how long songs are; the speaker does for the one playing. Kept on the
+    // entry, so the party shows the song's progress, and still knows it when the song comes round
+    // again.
+    const playingFor = playing?.currentTrack?.durationSeconds ?? null
+    const nowPlaying = record.entries.find((entry) => entry.id === record.currentId)
+    if (nowPlaying && playingFor && nowPlaying.durationSeconds !== playingFor) {
+      nowPlaying.durationSeconds = playingFor
+      this.persist()
+    }
     record.currentNumber = number
 
     if (options.arrange && record.currentId && !record.filling) {

@@ -226,6 +226,16 @@ describe('PartyEngine', () => {
     expect(upcoming()).toEqual(['Song 2', 'Song 4', 'Song 5', song(7)])
   })
 
+  it('says how long the playing song is, and how far through it is', async () => {
+    driver.setTrackDuration(KITCHEN, 200)
+    driver.setPosition(KITCHEN, 42)
+    store.refresh()
+    await engine.refresh()
+    const view = engine.view('guest-one', false).party
+    expect(view?.current).toMatchObject({ title: 'Song 1', durationSeconds: 200 })
+    expect(view?.positionSeconds).toBe(42)
+  })
+
   it('fixes the next song in the last seconds of the current one', async () => {
     driver.setTrackDuration(KITCHEN, 180)
     driver.setPosition(KITCHEN, 179)
