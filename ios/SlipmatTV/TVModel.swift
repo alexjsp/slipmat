@@ -108,9 +108,17 @@ final class TVModel {
     return names.count == 1 ? first : "\(first) + \(names.count - 1)"
   }
 
-  /// Rooms to choose from, one per stereo pair or room.
-  var rooms: [Zone] {
-    snapshot.zones.filter { !$0.unreachable }.sorted { $0.name < $1.name }
+  /// The speakers as they're grouped now, to choose from. Choosing one follows its coordinator,
+  /// so the choice survives the group changing around it.
+  var groups: [SonosKit.Group] {
+    snapshot.groups
+      .filter { group in group.memberZoneIDs.contains { snapshot.zone($0)?.unreachable == false } }
+      .sorted { name(of: $0).localizedStandardCompare(name(of: $1)) == .orderedAscending }
+  }
+
+  /// Every room in the group, for when its name only says "+ 4".
+  func memberNames(of group: SonosKit.Group) -> [String] {
+    group.memberZoneIDs.compactMap { snapshot.zone($0)?.name }
   }
 
   /// The next few songs in the room's queue, when it's playing from its queue.

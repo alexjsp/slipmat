@@ -14,54 +14,15 @@ struct TVSettingsView: View {
   @State private var failure: String?
 
   var body: some View {
-    NavigationStack {
-      List {
-        Section {
-          room(nil, title: "Any room that's playing")
-          ForEach(model.rooms) { zone in
-            room(zone.id, title: zone.name)
-          }
-        } header: {
-          Text("Room")
-        } footer: {
-          Text("Shows this room whenever it's playing, and any other room that is when it isn't. A party always takes over.")
-        }
-
-        Section {
-          if let paired = model.server.pairedEndpoint {
-            LabeledContent("Paired with", value: paired.name)
-            Button("Unpair", role: .destructive) { model.unpair() }
-          } else if model.server.discovered.isEmpty {
-            Label("Looking for Slipmat…", systemImage: "magnifyingglass")
-              .foregroundStyle(.secondary)
-          } else {
-            ForEach(model.server.discovered) { endpoint in
-              Button {
-                if endpoint.authRequired == true {
-                  password = ""
-                  failure = nil
-                  pairing = endpoint
-                } else {
-                  pair(endpoint, password: nil)
-                }
-              } label: {
-                LabeledContent("Pair with \(endpoint.name)", value: endpoint.baseURL.host() ?? "")
-              }
-            }
-          }
-          if let failure {
-            Text(failure).foregroundStyle(.red)
-          }
-        } header: {
-          Text("Slipmat")
-        } footer: {
-          Text("Paired, this TV is the party's host. On the home network it shows the party either way.")
-        }
-      }
-      .navigationTitle("Settings")
-      .disabled(working)
+    HStack(alignment: .center, spacing: 80) {
+      identity
+        .frame(width: 620)
+      rooms
     }
-    // A full-screen cover is see-through on tvOS; the screen behind would read through the list.
+    .padding(.vertical, 60)
+    .padding(.horizontal, 90)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    // A full-screen cover is see-through on tvOS; the screen behind would read through it.
     .background(Color.black.ignoresSafeArea())
     .onAppear { model.server.startDiscovery() }
     .onDisappear { model.server.stopDiscovery() }
@@ -78,18 +39,155 @@ struct TVSettingsView: View {
     }
   }
 
-  private func room(_ zoneID: String?, title: String) -> some View {
-    Button {
-      model.choose(zoneID)
-      dismiss()
-    } label: {
-      HStack {
-        Text(title)
-        Spacer()
-        if model.chosenZoneID == zoneID {
-          Image(systemName: "checkmark")
+  /// The logo, whether this TV is paired, and the one button that changes that.
+  private var identity: some View {
+    VStack(spacing: 0) {
+      Image("Logo")
+        .resizable()
+        .scaledToFit()
+        .frame(width: 280, height: 280)
+        .padding(.bottom, 40)
+      Text("Slipmat")
+        .font(.system(size: 64, weight: .bold))
+      Label(pairedStatus, systemImage: model.server.pairedEndpoint == nil ? "circle.dashed" : "checkmark.circle.fill")
+        .font(.system(size: 28, weight: .medium))
+        .foregroundStyle(model.server.pairedEndpoint == nil ? .white.opacity(0.5) : .green)
+        .padding(.top, 8)
+
+      pairButtons
+        .padding(.top, 44)
+
+      if let failure {
+        Text(failure)
+          .font(.system(size: 24))
+          .foregroundStyle(.red)
+          .multilineTextAlignment(.center)
+          .padding(.top, 16)
+      }
+
+      Text(
+        model.server.pairedEndpoint == nil
+          ? "On the home network this TV shows the party without pairing. Pair it to make it the party's host."
+          : "This TV is the party's host."
+      )
+      .font(.system(size: 22))
+      .foregroundStyle(.white.opacity(0.4))
+      .multilineTextAlignment(.center)
+      .padding(.top, 24)
+    }
+    .disabled(working)
+  }
+
+  @ViewBuilder private var pairButtons: some View {
+    if model.server.pairedEndpoint != nil {
+      Button("Unpair", role: .destructive) { model.unpair() }
+    } else if model.server.discovered.isEmpty {
+      HStack(spacing: 14) {
+        ProgressView()
+        Text("Looking for Slipmat…")
+      }
+      .font(.system(size: 26))
+      .foregroundStyle(.white.opacity(0.5))
+    } else {
+      VStack(spacing: 20) {
+        ForEach(model.server.discovered) { endpoint in
+          Button {
+            if endpoint.authRequired == true {
+              password = ""
+              failure = nil
+              pairing = endpoint
+            } else {
+              pair(endpoint, password: nil)
+            }
+          } label: {
+            Label(
+              model.server.discovered.count > 1 ? "Pair with \(endpoint.name)" : "Pair",
+              systemImage: "link")
+          }
         }
       }
+    }
+  }
+
+  private var pairedStatus: String {
+    if let paired = model.server.pairedEndpoint { return "Paired with \(paired.name)" }
+    return "Not paired"
+  }
+
+  /// Which room to show when there's no party.
+  private var rooms: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text("Show")
+        .font(.system(size: 40, weight: .bold))
+      Text("Pick speakers to show whenever they're playing. When they aren't, whatever else is playing shows instead, and a party always takes over.")
+        .font(.system(size: 22))
+        .foregroundStyle(.white.opacity(0.45))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 8)
+        .padding(.bottom, 20)
+      ScrollView {
+        VStack(spacing: 12) {
+          option(
+            title: "Whatever's playing", detail: nil, icon: "dot.radiowaves.left.and.right",
+            playing: false, chosen: model.chosenZoneID == nil
+          ) { model.choose(nil) }
+          ForEach(model.groups) { group in
+            let members = model.memberNames(of: group)
+            option(
+              title: model.name(of: group),
+              detail: members.count > 1
+                ? "With \(members.dropFirst().formatted(.list(type: .and)))" : nil,
+              icon: members.count > 1 ? "hifispeaker.2.fill" : "hifispeaker.fill",
+              playing: group.transportState.isActive && group.currentTrack != nil,
+              chosen: model.chosenZoneID.map(group.memberZoneIDs.contains) ?? false
+            ) { model.choose(group.coordinatorZoneID) }
+          }
+        }
+        .padding(.vertical, 20)
+        .padding(.horizontal, 24)
+      }
+      .scrollClipDisabled()
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func option(
+    title: String, detail: String?, icon: String, playing: Bool, chosen: Bool,
+    choose: @escaping () -> Void
+  ) -> some View {
+    Button {
+      choose()
+      dismiss()
+    } label: {
+      HStack(spacing: 20) {
+        Image(systemName: icon)
+          .frame(width: 40)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(title)
+          if let detail {
+            Text(detail)
+              .font(.system(size: 20))
+              .opacity(0.6)
+              .lineLimit(1)
+          }
+        }
+        Spacer()
+        if playing {
+          Text("Playing")
+            .font(.system(size: 20, weight: .semibold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(.green.opacity(0.25), in: Capsule())
+            .foregroundStyle(.green)
+        }
+        if chosen {
+          Image(systemName: "checkmark")
+            .fontWeight(.bold)
+        }
+      }
+      .font(.system(size: 30, weight: .medium))
+      .padding(.vertical, 6)
+      .frame(maxWidth: .infinity)
     }
   }
 
