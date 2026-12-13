@@ -330,7 +330,11 @@ describe('party routes', () => {
       await startParty()
       const token = await inviteToken()
 
-      const without = await guestPort().inject({ method: 'GET', url: '/api/party', headers: DEVICE })
+      const without = await guestPort().inject({
+        method: 'GET',
+        url: '/api/party',
+        headers: DEVICE,
+      })
       expect(without.statusCode).toBe(404)
       const wrong = await guestPort().inject({
         method: 'GET',
