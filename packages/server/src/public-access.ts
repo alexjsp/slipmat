@@ -34,6 +34,8 @@ export type PublicAccessDeps = {
   tailscale: () => Promise<TailscaleStatus | null>
   fetch?: typeof fetch
   now?: () => number
+  /** The public address changed, so invites showing the old one are out of date. */
+  onUrlChange?: () => void
 }
 
 type Detected = NonNullable<PublicAccess['tailscale']>
@@ -96,8 +98,9 @@ export class PublicAccessMonitor {
   }
 
   setSettingsUrl(url: string | null) {
+    const before = this.resolve().url
     this.deps.settings.set(SETTINGS_KEY, url ? url.replace(/\/+$/, '') : '')
-    void this.runCheck()
+    this.urlMayHaveChanged(before)
   }
 
   /** Check now, and wait for the answer. */
@@ -130,7 +133,13 @@ export class PublicAccessMonitor {
     }
     const before = this.resolve().url
     this.detected = status ? funnelFor(status, this.deps.guestPort) : null
-    if (this.resolve().url !== before) void this.runCheck()
+    this.urlMayHaveChanged(before)
+  }
+
+  private urlMayHaveChanged(before: string | null) {
+    if (this.resolve().url === before) return
+    this.deps.onUrlChange?.()
+    void this.runCheck()
   }
 
   private runCheck(): Promise<void> {

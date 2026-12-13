@@ -185,6 +185,8 @@ export async function buildServer({
     logger,
     tailscale: tailscale ?? tailscaleOverSocket(config.tailscaleSocket),
     fetch: fetchImpl,
+    // Invites show the public address, so whoever's watching needs the new one.
+    onUrlChange: () => party.republish(),
   })
   app.addHook('onClose', async () => publicAccess.stop())
   const publicUrl = () => publicAccess.url()

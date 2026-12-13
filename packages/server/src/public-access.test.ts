@@ -94,6 +94,25 @@ describe('PublicAccessMonitor', () => {
     expect(detectedOnly.state()).toMatchObject({ url: `https://${HOST}`, source: 'tailscale' })
   })
 
+  it('says when the address changes, and only then', async () => {
+    let changes = 0
+    const saved = new Map<string, string>()
+    const access = new PublicAccessMonitor({
+      settings: { get: (key) => saved.get(key), set: (key, value) => saved.set(key, value) },
+      configuredUrl: undefined,
+      guestPort: 5545,
+      logger: createLogger({ logLevel: 'error' }),
+      tailscale: async () => null,
+      fetch: async () => Response.json({}),
+      onUrlChange: () => changes++,
+    })
+    access.setSettingsUrl('https://party.example.com')
+    access.setSettingsUrl('https://party.example.com/')
+    expect(changes).toBe(1)
+    access.setSettingsUrl(null)
+    expect(changes).toBe(2)
+  })
+
   it('has no public address without one of them', async () => {
     const { access, fetched } = monitor({ tailscale: null })
     expect(await access.recheck()).toMatchObject({

@@ -724,6 +724,11 @@ export class PartyEngine {
     }
   }
 
+  /** Send everyone watching the party again, for something outside it that they show. */
+  republish() {
+    if (this.record) this.emitter.emit('change')
+  }
+
   private changed() {
     this.persist()
     this.emitter.emit('change')
