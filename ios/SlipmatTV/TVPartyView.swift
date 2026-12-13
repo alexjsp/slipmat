@@ -44,8 +44,13 @@ struct TVPartyView: View {
     }
     .padding(60)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    // Past the screen's edges, so drifting never shows a gap along them.
-    .background((model.artBackdrop ? Color.black.opacity(0.35) : Color.white.opacity(0.04)).padding(-40))
+    // Past the screen's edges, so drifting never shows a gap along them; not past the inner edge,
+    // which would eat into the other column's margin.
+    .background(
+      (model.artBackdrop ? Color.black.opacity(0.35) : Color.white.opacity(0.04))
+        .padding(.vertical, -40)
+        .padding(swapped ? .trailing : .leading, -40)
+    )
   }
 
   private var queue: some View {
