@@ -138,9 +138,10 @@ final class AppModel {
   /// screen, so coming back to it shows the new artwork at once.
   private func prefetchArtwork() {
     guard let group = selectedGroup else { return }
-    // The next track's too, so an optimistic skip shows its artwork at once.
-    let upcoming = upcomingQueueItem(after: group)?.track
-    for track in [group.currentTrack, upcoming].compactMap(\.self) {
+    // The next few tracks' too, and the last one's, so skipping either way, or the queue moving
+    // on by itself, shows the artwork at once.
+    let nearby = queueItems(around: group, ahead: 3, behind: 1).map(\.track)
+    for track in [group.currentTrack].compactMap(\.self) + nearby {
       guard let url = track.artURL, ArtworkCache.shared.cached(url) == nil,
         !prefetchedArtURLs.contains(url)
       else { continue }
@@ -256,11 +257,25 @@ final class AppModel {
   /// The queue entry after the one showing, when it's knowable: in order, from the queue already
   /// loaded for this group. Shuffle picks for itself, so that waits for the speaker.
   private func upcomingQueueItem(after group: SonosKit.Group) -> QueueItem? {
+    queueItems(around: group, ahead: 1).first
+  }
+
+  /// The queue items `ahead` places on from the current track, wrapping round when the queue
+  /// repeats, then the one `behind`. Empty when the order can't be known: shuffled, or not
+  /// playing from the queue.
+  private func queueItems(around group: SonosKit.Group, ahead: Int, behind: Int = 0) -> [QueueItem] {
     guard group.playbackKind == .queue, !group.playMode.isShuffled,
       let number = group.queueTrackNumber, let queue = cachedQueue(for: group.id), !queue.isEmpty
-    else { return nil }
-    if let next = queue.first(where: { $0.position == number + 1 }) { return next }
-    return group.playMode.repeatMode == .all ? queue.first { $0.position == 1 } : nil
+    else { return [] }
+    let byPosition = Dictionary(queue.map { ($0.position, $0) }, uniquingKeysWith: { a, _ in a })
+    let wraps = group.playMode.repeatMode == .all
+    func item(_ offset: Int) -> QueueItem? {
+      let position = number + offset
+      if let hit = byPosition[position] { return hit }
+      guard wraps else { return nil }
+      return byPosition[((position - 1) % queue.count + queue.count) % queue.count + 1]
+    }
+    return (1...max(1, ahead)).compactMap { item($0) } + (0..<behind).compactMap { item(-1 - $0) }
   }
 
   private func showSkipAhead(from group: SonosKit.Group) {
