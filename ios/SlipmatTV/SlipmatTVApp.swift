@@ -41,6 +41,9 @@ struct TVRootView: View {
         }
       }
       .animation(.easeInOut(duration: 0.8), value: ScreenKind(model.screen))
+      // Edge to edge, so the QR code's panel reaches the screen's edge whichever side it's on.
+      // Each screen pads its own content clear of the overscan margins.
+      .ignoresSafeArea()
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(.black)
