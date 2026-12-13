@@ -59,18 +59,10 @@ struct PartyScreen: View {
           if session.isHost, let group = model.partyGroup {
             hostControls(group, canAdd: party.canAdd)
           } else if party.canAdd {
-            Button {
-              showSearch = true
-            } label: {
-              Label("Add a Song", systemImage: "plus")
-                .font(.headline)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .padding(.bottom, 12)
-            .accessibilityIdentifier("partyAddSong")
+            addButton
+              .frame(maxWidth: .infinity, alignment: .trailing)
+              .padding(.horizontal, 16)
+              .padding(.bottom, 12)
           }
         }
         .sheet(isPresented: $showSearch) {
@@ -118,27 +110,30 @@ struct PartyScreen: View {
       } else {
         HStack(spacing: 12) {
           VolumeControl(group: group, space: volumeSpace) { setVolumePanel(true) }
-          if canAdd {
-            Button {
-              showSearch = true
-            } label: {
-              Image(systemName: "plus")
-                .font(.title3.weight(.semibold))
-                .frame(width: 56, height: 56)
-                .contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.white)
-            .glassEffect(.regular.tint(.red).interactive(), in: .circle)
-            .accessibilityLabel("Add a Song")
-            .accessibilityIdentifier("partyAddSong")
-          }
+          if canAdd { addButton }
         }
       }
     }
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
     .onChange(of: group.id) { showVolume = false }
+  }
+
+  /// A round + at the bottom right, beside the host's volume or on its own for a guest.
+  private var addButton: some View {
+    Button {
+      showSearch = true
+    } label: {
+      Image(systemName: "plus")
+        .font(.title3.weight(.semibold))
+        .frame(width: 56, height: 56)
+        .contentShape(.circle)
+    }
+    .buttonStyle(.plain)
+    .foregroundStyle(.white)
+    .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+    .accessibilityLabel("Add a Song")
+    .accessibilityIdentifier("partyAddSong")
   }
 
   private func setVolumePanel(_ open: Bool) {
