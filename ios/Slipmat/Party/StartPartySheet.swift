@@ -1,3 +1,4 @@
+import SlipmatCore
 import SonosKit
 import SwiftUI
 
@@ -12,6 +13,10 @@ struct StartPartySheet: View {
   @State private var shuffle = false
   @State private var starting = false
   @State private var failure: String?
+  /// Whether guests outside the house will get in. Nil until the server answers, or when it's
+  /// too old to say.
+  @State private var access: PublicAccess?
+  @State private var detent = PresentationDetent.medium
 
   var body: some View {
     NavigationStack {
@@ -25,6 +30,14 @@ struct StartPartySheet: View {
             .accessibilityIdentifier("startPartyHideExplicit")
           Toggle("Shuffle what's coming up", systemImage: "shuffle", isOn: $shuffle)
             .accessibilityIdentifier("startPartyShuffle")
+        }
+        if let note = accessNote {
+          Section {
+            Label(note.text, systemImage: note.icon)
+              .font(.footnote)
+              .foregroundStyle(note.warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+              .accessibilityIdentifier("startPartyAccess")
+          }
         }
         if let failure {
           Section {
@@ -64,7 +77,25 @@ struct StartPartySheet: View {
         }
       }
     }
-    .presentationDetents([.medium])
+    .presentationDetents([.medium, .large], selection: $detent)
+    .task {
+      access = await model.party.publicAccess()
+      // Room for the note without pushing Start off the bottom.
+      if accessNote != nil { withAnimation { detent = .large } }
+    }
+  }
+
+  /// A gentle word on who can join, when it isn't everyone with the link. Never blocks starting.
+  private var accessNote: (text: String, icon: String, warning: Bool)? {
+    guard let access else { return nil }
+    if access.url == nil {
+      return ("Only guests on your network can join. Set up a public address in Slipmat’s settings to invite people from anywhere.", "wifi", false)
+    }
+    if access.check?.status == "failed" {
+      let reason = access.check?.message ?? "Slipmat couldn’t reach its public address."
+      return ("Guests outside your network may not get in. \(reason)", "exclamationmark.triangle.fill", true)
+    }
+    return nil
   }
 
   private func start() {

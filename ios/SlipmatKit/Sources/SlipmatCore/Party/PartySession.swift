@@ -9,6 +9,11 @@ import Observation
 /// server sends the state on connect and on every change), reconnects with backoff, and polls
 /// `GET /api/party` while the socket is down. No server, or no party, leaves `party` nil, and the
 /// rest of the app carries on as if this didn't exist.
+///
+/// An "Open in app" link (`open(_:)`) overrides both: the session follows that party as a guest
+/// at the link's address, paired or not, until the person leaves it (`leave()`). When that party
+/// ends, or its link stops working, it says so in `ended` and stops trying, rather than looking
+/// for another.
 @MainActor
 @Observable
 public final class PartySession {
@@ -18,10 +23,21 @@ public final class PartySession {
   /// Tracks whose vote is on its way to the server. They ignore further taps until it lands.
   public private(set) var voting: Set<String> = []
 
+  /// The party opened from a link, followed as a guest. Its token follows the host's new links.
+  public private(set) var link: PartyLink?
+  /// Why the linked party is gone, for the person to read: it ended, or the link was changed.
+  public private(set) var ended: String?
+  /// Set while the linked party can't be reached, and cleared when it answers again.
+  public private(set) var linkProblem: String?
+
   public var party: PartyView? { state?.party }
   public var isHost: Bool { state?.isHost ?? false }
-  /// The page guests open to join: the web app's party screen.
-  public var inviteURL: URL? { server?.baseURL.appending(path: "party") }
+  /// The invite token to send: the link's, or the one the server last gave.
+  public var inviteToken: String? { link?.token ?? state?.party?.inviteToken }
+  /// The page guests open to join: the web app's party screen for this party's invite.
+  public var inviteURL: URL? {
+    server.map { PartyInvite.url(server: $0.baseURL, publicUrl: state?.publicUrl, token: inviteToken) }
+  }
 
   public func artURL(_ track: PartyTrack) -> URL? {
     server.flatMap { track.artURL(relativeTo: $0.baseURL) }
@@ -48,6 +64,8 @@ public final class PartySession {
   /// The vote a tapped track should show until the server answers, laid over anything the socket
   /// sends meanwhile so the badge doesn't flicker back.
   @ObservationIgnored private var pendingVotes: [String: Bool] = [:]
+  /// The party the link let this device into. Another party at the same address isn't it.
+  @ObservationIgnored private var linkedPartyID: String?
 
   public convenience init(connection: ServerConnection, defaults: UserDefaults) {
     self.init(
@@ -76,7 +94,7 @@ public final class PartySession {
   public func start() {
     guard !running else { return }
     running = true
-    if connection.partyCredentials == nil, browses {
+    if link == nil, connection.partyCredentials == nil, browses {
       let browser = browser ?? ServerBrowser { [weak self] in self?.serversDiscovered($0) }
       self.browser = browser
       browser.start()
@@ -105,6 +123,68 @@ public final class PartySession {
     start()
   }
 
+  /// What `open(_:)` did with a link.
+  public enum LinkOutcome: Sendable, Equatable {
+    /// Following the link's party as a guest.
+    case joining
+    /// The link is for the party already on screen; nothing changed.
+    case alreadyHere
+  }
+
+  /// Follow the party from an "Open in app" link as a guest. A link for the party already showing
+  /// (the host's own, say) leaves things as they are; any other replaces what was showing, a
+  /// linked party included.
+  @discardableResult
+  public func open(_ newLink: PartyLink) -> LinkOutcome {
+    if ended == nil, let token = inviteToken, token == newLink.token, party != nil,
+      link == nil || link?.baseURL == newLink.baseURL
+    {
+      return .alreadyHere
+    }
+    let wasRunning = running
+    suspend()
+    link = newLink
+    resetLink()
+    if wasRunning { start() }
+    return .joining
+  }
+
+  /// Stop following the linked party and go back to the paired server, or to Bonjour.
+  public func leave() {
+    guard link != nil else { return }
+    let wasRunning = running
+    suspend()
+    link = nil
+    resetLink()
+    if wasRunning { start() }
+  }
+
+  private func resetLink() {
+    ended = nil
+    linkProblem = nil
+    linkedPartyID = nil
+    state = nil
+    server = nil
+    guestServer = nil
+    pendingVotes = [:]
+  }
+
+  /// The linked party is over, or its link no longer lets anyone in: say so and stop asking.
+  private func linkEnded(_ message: String?) {
+    guard link != nil, ended == nil else { return }
+    ended = message ?? "The host has ended the party."
+    linkProblem = nil
+    state = nil
+    loop?.cancel()
+    loop = nil
+  }
+
+  /// A 404 through the guest port means the party is over or the link changed.
+  private func noticeEnd(_ error: any Error) {
+    guard link != nil, case .http(404, let message) = error as? SlipmatAPIError else { return }
+    linkEnded(message)
+  }
+
   private func connect() {
     loop?.cancel()
     loop = Task { [weak self] in await self?.run() }
@@ -115,7 +195,7 @@ public final class PartySession {
   /// Bonjour's current list of servers. A guest watches the first one with a party on, or else
   /// the first one, so a party that starts later still shows up.
   func serversDiscovered(_ endpoints: [ServerEndpoint]) {
-    guard running, connection.partyCredentials == nil else { return }
+    guard running, link == nil, connection.partyCredentials == nil else { return }
     probe?.cancel()
     probe = Task { [weak self, transport, deviceID] in
       var withParty: ServerEndpoint?
@@ -164,6 +244,7 @@ public final class PartySession {
         reverted.party = party
         state = reverted
       }
+      noticeEnd(error)
       await refresh()
       throw error
     }
@@ -171,7 +252,12 @@ public final class PartySession {
 
   public func search(_ query: String) async throws -> [PartySearchResult] {
     guard let api = currentAPI() else { return [] }
-    return try await api.partySearch(query)
+    do {
+      return try await api.partySearch(query)
+    } catch {
+      noticeEnd(error)
+      throw error
+    }
   }
 
   /// Add a song from search, with this device's vote. One already coming up gets the vote instead.
@@ -184,7 +270,12 @@ public final class PartySession {
       return
     }
     guard let api = currentAPI() else { return }
-    apply(try await api.partyAdd(appleMusicID: result.appleMusicId))
+    do {
+      apply(try await api.partyAdd(appleMusicID: result.appleMusicId))
+    } catch {
+      noticeEnd(error)
+      throw error
+    }
   }
 
   /// Host only.
@@ -210,6 +301,22 @@ public final class PartySession {
     apply(try await api.partyEnd())
   }
 
+  /// Host only. A new invite link: the old one stops working, and guests already in stay in.
+  public func resetInvite() async throws {
+    guard link == nil, let api = currentAPI() else { return }
+    apply(try await api.partyResetInvite())
+  }
+
+  /// Whether guests outside the house can reach the party, for the paired host. Nil when it
+  /// isn't paired, or the server is too old to say.
+  public func publicAccess() async -> PublicAccess? {
+    guard let paired = connection.partyCredentials else { return nil }
+    let api = SlipmatAPI(
+      baseURL: paired.endpoint.baseURL, token: paired.token, transport: transport,
+      deviceID: deviceID)
+    return try? await api.publicAccess()
+  }
+
   /// Read the state now, outside the socket.
   public func refresh() async {
     guard let api = currentAPI() else { return }
@@ -219,21 +326,43 @@ public final class PartySession {
   // MARK: - Internals
 
   private func currentAPI() -> SlipmatAPI? {
+    if let link {
+      // A guest, even on a server this app is paired with: no bearer token.
+      return SlipmatAPI(
+        baseURL: link.baseURL, token: nil, transport: transport, deviceID: deviceID,
+        inviteToken: link.token)
+    }
     if let paired = connection.partyCredentials {
       return SlipmatAPI(
         baseURL: paired.endpoint.baseURL, token: paired.token, transport: transport,
-        deviceID: deviceID)
+        deviceID: deviceID, inviteToken: inviteToken)
     }
     guard let guestServer else { return nil }
-    return SlipmatAPI(baseURL: guestServer.baseURL, token: nil, transport: transport, deviceID: deviceID)
+    return SlipmatAPI(
+      baseURL: guestServer.baseURL, token: nil, transport: transport, deviceID: deviceID,
+      inviteToken: inviteToken)
   }
 
   private var currentEndpoint: ServerEndpoint? {
-    connection.partyCredentials?.endpoint ?? guestServer
+    if let link { return ServerEndpoint(name: link.baseURL.host() ?? "Party", baseURL: link.baseURL) }
+    return connection.partyCredentials?.endpoint ?? guestServer
   }
 
   private func apply(_ incoming: PartyState) {
     var fresh = incoming
+    if link != nil {
+      guard ended == nil else { return }
+      // No party, or a different one (on the main port, where any party shows): this one is over.
+      guard let party = fresh.party, linkedPartyID == nil || linkedPartyID == party.id else {
+        linkEnded(nil)
+        return
+      }
+      linkedPartyID = party.id
+      linkProblem = nil
+      // The link makes this device a guest, whatever the server would let it do.
+      fresh.isHost = false
+      if let token = party.inviteToken, !token.isEmpty { link?.token = token }
+    }
     if fresh.party?.id != state?.party?.id { pendingVotes = [:] }
     if !pendingVotes.isEmpty, var party = fresh.party {
       for index in party.upcoming.indices {
@@ -250,7 +379,9 @@ public final class PartySession {
   /// Hold the socket open, and while it's down, poll until it's time to try it again.
   private func run() async {
     var failures = 0
-    while running, !Task.isCancelled, let api = currentAPI(), let endpoint = currentEndpoint {
+    while running, !Task.isCancelled, ended == nil, let api = currentAPI(),
+      let endpoint = currentEndpoint
+    {
       server = endpoint
       do {
         for try await text in eventSource.events(api.partyEventsRequest()) {
@@ -260,29 +391,39 @@ public final class PartySession {
           {
             apply(state)
           }
-          if !running || Task.isCancelled { break }
+          if !running || Task.isCancelled || ended != nil { break }
         }
       } catch {}
-      guard running, !Task.isCancelled else { return }
+      guard running, !Task.isCancelled, ended == nil else { return }
       var wait = reconnectDelays[min(failures, reconnectDelays.count - 1)]
       failures += 1
+      // Through the guest port a closed socket can mean the party is over: the poll finds out.
       await poll(api)
-      while wait > .zero, running, !Task.isCancelled {
+      while wait > .zero, running, !Task.isCancelled, ended == nil {
         let step = min(wait, pollInterval)
         try? await Task.sleep(for: step)
         wait -= step
-        if wait > .zero { await poll(api) }
+        if wait > .zero, ended == nil { await poll(api) }
       }
     }
   }
 
   /// A server that doesn't answer has no party as far as this device can tell.
   private func poll(_ api: SlipmatAPI) async {
+    // The request is built with the token known when it was sent.
+    var api = api
+    api.inviteToken = inviteToken
     do {
       apply(try await api.partyState())
     } catch is CancellationError {
     } catch {
       if (error as? URLError)?.code == .cancelled { return }
+      if link != nil {
+        noticeEnd(error)
+        // Keep the party up through a blip on a phone's connection, and say so.
+        if ended == nil { linkProblem = "Can’t reach the party right now. Still trying…" }
+        return
+      }
       state = nil
     }
   }

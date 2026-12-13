@@ -10,6 +10,18 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
+	<!-- slipmat://party?url=…&token=…, the web party page's "Open in app" link. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.homegrownsoftware.slipmat</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>slipmat</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_sonos._tcp</string>

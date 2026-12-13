@@ -130,6 +130,8 @@ struct SlipmatAPI: Sendable {
   var transport: any HTTPTransport
   /// Party requests identify the device with this (`x-slipmat-device`), paired or not.
   var deviceID: String? = nil
+  /// The party's invite token (`x-slipmat-invite`), which the guest port needs on party requests.
+  var inviteToken: String? = nil
 
   func health() async throws -> HealthResponse { try await get("/api/health") }
   func authStatus() async throws -> AuthStatusResponse { try await get("/api/auth/status") }
@@ -187,6 +189,7 @@ struct SlipmatAPI: Sendable {
   // MARK: Plumbing
 
   static let deviceHeader = "x-slipmat-device"
+  static let inviteHeader = "x-slipmat-invite"
 
   struct Empty: Decodable {}
 
@@ -223,6 +226,7 @@ struct SlipmatAPI: Sendable {
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     if let deviceID { request.setValue(deviceID, forHTTPHeaderField: Self.deviceHeader) }
+    if let inviteToken { request.setValue(inviteToken, forHTTPHeaderField: Self.inviteHeader) }
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONEncoder.slipmat.encode(body)

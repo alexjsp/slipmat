@@ -26,6 +26,8 @@ final class FakePartyServer: HTTPTransport, @unchecked Sendable {
   var voteDelay: Duration = .zero
   /// The party `POST /api/party/start` begins, when none is on.
   var startable: PartyView?
+  /// Like the guest port: party requests without this invite get the server's 404.
+  var requiredInvite: String?
 
   init(_ state: PartyState) { current = state }
 
@@ -41,6 +43,16 @@ final class FakePartyServer: HTTPTransport, @unchecked Sendable {
     }
     if unreachable { throw URLError(.cannotConnectToHost) }
     let path = request.url!.path()
+    if let requiredInvite = lock.withLock({ self.requiredInvite }),
+      request.value(forHTTPHeaderField: "x-slipmat-invite") != requiredInvite
+    {
+      return reply(
+        404,
+        #"{"error":"party","message":"This party is over, or the host has changed the invite link"}"#)
+    }
+    if path == "/api/party/invite", request.httpMethod == "POST" {
+      lock.withLock { current.party?.inviteToken = "fresh-token" }
+    }
     if path == "/api/party/start", request.httpMethod == "POST" {
       let refusal: String? = lock.withLock {
         if current.party != nil { return "There’s already a party on" }
@@ -174,7 +186,7 @@ func makeParty(upcoming: [PartyTrack] = [
     return session
   }
 
-  private func event(_ state: PartyState) -> String {
+  func event(_ state: PartyState) -> String {
     let data = try! JSONEncoder.slipmat.encode(state)
     return #"{"type":"party","state":"# + String(decoding: data, as: UTF8.self) + "}"
   }

@@ -38,6 +38,10 @@ struct RootView: View {
     // Paired, the party comes from the paired server with host rights; unpaired, from whatever
     // server Bonjour finds.
     .onChange(of: model.server.pairedEndpoint) { model.party.restart() }
+    .onOpenURL { url in
+      tab = .nowPlaying
+      model.openPartyLink(url)
+    }
     .onChange(of: model.party.party?.id) { _, id in
       // A guest who just walked into a party goes straight to it, unless they're busy in
       // Settings (pairing, say).

@@ -1,7 +1,9 @@
 import Foundation
 
 /// The party routes (`packages/server/src/routes/party.ts`). All of them are public: a guest sends
-/// only its device id, and a paired app sends its token too, which makes it the host.
+/// only its device id, and a paired app sends its token too, which makes it the host. Through the
+/// guest port every party request also needs the invite token (`inviteToken`), which `send` adds
+/// as a header; it's harmless on the main port, so it goes whenever it's known.
 extension SlipmatAPI {
   func partyState() async throws -> PartyState { try await send("GET", "/api/party") }
 
@@ -40,15 +42,26 @@ extension SlipmatAPI {
 
   func partyEnd() async throws -> PartyState { try await send("POST", "/api/party/end") }
 
-  /// The WebSocket for `/api/party/events`. The device goes in the query as well as the header,
-  /// as browsers can't set headers on a WebSocket and the server reads either.
+  /// Host only. A new invite token: old links stop working, guests already in carry on.
+  func partyResetInvite() async throws -> PartyState { try await send("POST", "/api/party/invite") }
+
+  /// Host only (needs the pairing token).
+  func publicAccess() async throws -> PublicAccess { try await send("GET", "/api/public-access") }
+
+  /// The WebSocket for `/api/party/events`. The device and invite go in the query as well as the
+  /// headers, as browsers can't set headers on a WebSocket and the server reads either (and a
+  /// proxy in front of the guest port might not pass custom headers on an upgrade).
   func partyEventsRequest() -> URLRequest {
     var components = URLComponents(url: url("/api/party/events"), resolvingAgainstBaseURL: false)!
     components.scheme = components.scheme == "https" ? "wss" : "ws"
-    if let deviceID { components.queryItems = [URLQueryItem(name: "device", value: deviceID)] }
+    var query: [URLQueryItem] = []
+    if let deviceID { query.append(URLQueryItem(name: "device", value: deviceID)) }
+    if let inviteToken { query.append(URLQueryItem(name: "invite", value: inviteToken)) }
+    if !query.isEmpty { components.queryItems = query }
     var request = URLRequest(url: components.url!)
     if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     if let deviceID { request.setValue(deviceID, forHTTPHeaderField: Self.deviceHeader) }
+    if let inviteToken { request.setValue(inviteToken, forHTTPHeaderField: Self.inviteHeader) }
     return request
   }
 }

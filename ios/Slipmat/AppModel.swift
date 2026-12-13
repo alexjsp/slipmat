@@ -237,6 +237,8 @@ final class AppModel {
   /// The party takes over Now Playing: for a guest straight away, and for a paired host when
   /// the party's room is the one showing, or when they ask for it.
   var showsParty: Bool {
+    // A party opened from a link stays up, joining or ended, until the person leaves it.
+    if party.link != nil { return true }
     guard let current = party.party, closedPartyID != current.id else { return false }
     guard server.isPaired else { return true }
     if openedPartyID == current.id { return true }
@@ -268,6 +270,29 @@ final class AppModel {
   func closeParty() {
     closedPartyID = party.party?.id
     openedPartyID = nil
+  }
+
+  /// An "Open in app" link from the web party page: join that party as a guest, wherever it is
+  /// and whatever this app is paired with. A link to the party already showing just shows it.
+  func openPartyLink(_ url: URL) {
+    guard let link = PartyLink(url: url) else {
+      if url.scheme?.lowercased() == "slipmat" {
+        toast = Toast(
+          message: "That party link doesn’t look right", systemImage: "link.badge.plus",
+          isError: true)
+      }
+      return
+    }
+    showRoomPicker = false
+    switch party.open(link) {
+    case .alreadyHere: openParty()
+    case .joining: closedPartyID = nil
+    }
+  }
+
+  /// Leave the party opened from a link, back to whatever the app showed before.
+  func leavePartyLink() {
+    party.leave()
   }
 
   // MARK: Transport

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Now Playing built around the queue: what played, what's on, and what's coming, in the order
 /// the votes put it. Tapping a song coming up votes for it. The host also gets the transport, a
-/// swipe to remove, an invite and End Party.
+/// swipe to remove, an invite and End Party. A party opened from a link shows while it joins, and
+/// says so when it's over, until the guest leaves it.
 struct PartyScreen: View {
   @Environment(AppModel.self) private var model
   @State private var artwork: Artwork?
@@ -15,17 +16,27 @@ struct PartyScreen: View {
   var body: some View {
     let session = model.party
     ZStack {
-      if let party = session.party {
+      if let ended = session.ended {
+        PartyEndedView(message: ended, done: leave).transition(.opacity)
+      } else if let party = session.party {
         VStack(spacing: 0) {
           PartyHeader(
-            party: party, isHost: session.isHost, invite: { showInvite = true },
-            end: { confirmEnd = true }
+            party: party, isHost: session.isHost, isLinked: session.link != nil,
+            invite: { showInvite = true }, end: { confirmEnd = true }, leave: leave
           )
           // On the header, so the confirmation points at the menu it came from.
           .confirmationDialog("End the party?", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("End Party", role: .destructive) { end() }
           } message: {
             Text("Guests won't be able to vote or add songs any more. The music keeps playing.")
+          }
+          if let problem = session.linkProblem {
+            Label(problem, systemImage: "wifi.exclamationmark")
+              .font(.footnote.weight(.semibold))
+              .foregroundStyle(.white.opacity(0.8))
+              .padding(.horizontal, 20)
+              .padding(.bottom, 6)
+              .frame(maxWidth: .infinity, alignment: .leading)
           }
           PartyQueue(party: party)
         }
@@ -49,12 +60,13 @@ struct PartyScreen: View {
           PartySearchSheet().preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showInvite) {
-          if let url = session.inviteURL {
-            PartyInviteSheet(url: url, partyName: party.presetName).preferredColorScheme(.dark)
-          }
+          PartyInviteSheet(partyName: party.presetName).preferredColorScheme(.dark)
         }
+      } else if session.link != nil {
+        PartyJoiningView(problem: session.linkProblem, leave: leave).transition(.opacity)
       }
     }
+    .animation(.easeInOut(duration: 0.3), value: session.ended)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
       ArtworkBackdrop(artwork: artwork, animate: session.party?.isPlaying ?? false)
@@ -76,6 +88,10 @@ struct PartyScreen: View {
     }
   }
 
+  private func leave() {
+    withAnimation { model.leavePartyLink() }
+  }
+
   private func end() {
     Task {
       do {
@@ -92,8 +108,11 @@ private struct PartyHeader: View {
   @Environment(AppModel.self) private var model
   var party: PartyView
   var isHost: Bool
+  /// Opened from a link: closing it leaves the party.
+  var isLinked: Bool
   var invite: () -> Void
   var end: () -> Void
+  var leave: () -> Void
 
   var body: some View {
     HStack(alignment: .center, spacing: 10) {
@@ -130,15 +149,25 @@ private struct PartyHeader: View {
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel("More")
           }
-          Button {
-            withAnimation { model.closeParty() }
-          } label: {
-            Image(systemName: "chevron.down").font(.headline).frame(width: 44, height: 44)
+          if isLinked {
+            Button(action: leave) {
+              Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel("Leave party")
+            .accessibilityIdentifier("partyLeave")
+          } else {
+            Button {
+              withAnimation { model.closeParty() }
+            } label: {
+              Image(systemName: "chevron.down").font(.headline).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel("Close party")
+            .accessibilityHint("Back to the player")
           }
-          .buttonStyle(.plain)
-          .glassEffect(.regular.interactive(), in: .circle)
-          .accessibilityLabel("Close party")
-          .accessibilityHint("Back to the player")
         }
       }
     }
@@ -259,7 +288,12 @@ private struct PartyQueue: View {
   private func vote(_ track: PartyTrack) {
     Haptics.tap()
     Task {
-      do { try await model.party.toggleVote(track.id) } catch { model.show(error) }
+      do {
+        try await model.party.toggleVote(track.id)
+      } catch {
+        // A party that just ended says so on its own screen.
+        if model.party.ended == nil { model.show(error) }
+      }
     }
   }
 
@@ -272,6 +306,58 @@ private struct PartyQueue: View {
         model.show(error)
       }
     }
+  }
+}
+
+/// A party from a link, on its way in.
+private struct PartyJoiningView: View {
+  var problem: String?
+  var leave: () -> Void
+
+  var body: some View {
+    VStack(spacing: 18) {
+      ProgressView().controlSize(.large).tint(.white)
+      Text("Joining the party…").font(.title3.weight(.semibold))
+      if let problem {
+        Text(problem)
+          .font(.callout)
+          .foregroundStyle(.white.opacity(0.7))
+          .multilineTextAlignment(.center)
+      }
+      Button("Cancel", action: leave)
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .accessibilityIdentifier("partyLeave")
+    }
+    .foregroundStyle(.white)
+    .padding(32)
+  }
+}
+
+/// The party from a link has ended, or its link no longer works.
+private struct PartyEndedView: View {
+  var message: String
+  var done: () -> Void
+
+  var body: some View {
+    VStack(spacing: 16) {
+      Image(systemName: "party.popper")
+        .font(.system(size: 56))
+        .foregroundStyle(.white.opacity(0.8))
+      Text("The party’s over").font(.title2.weight(.bold))
+      Text(message)
+        .font(.callout)
+        .foregroundStyle(.white.opacity(0.7))
+        .multilineTextAlignment(.center)
+      Button("Done", action: done)
+        .buttonStyle(.glassProminent)
+        .controlSize(.large)
+        .padding(.top, 8)
+        .accessibilityIdentifier("partyEndedDone")
+    }
+    .foregroundStyle(.white)
+    .padding(32)
+    .accessibilityIdentifier("partyEnded")
   }
 }
 

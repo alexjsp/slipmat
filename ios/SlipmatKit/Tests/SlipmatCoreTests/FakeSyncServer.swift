@@ -246,6 +246,7 @@ final class ScriptedEvents: EventSource, @unchecked Sendable {
   private let lock = NSLock()
   private var continuations: [AsyncThrowingStream<String, any Error>.Continuation] = []
   private var refusing = false
+  private var requests: [URLRequest] = []
 
   /// While set, connections fail before the server's first frame, as a WebSocket handshake
   /// refused with a 401 (or to an unreachable host) does.
@@ -254,6 +255,7 @@ final class ScriptedEvents: EventSource, @unchecked Sendable {
   func events(_ request: URLRequest) -> AsyncThrowingStream<String, any Error> {
     let (stream, continuation) = AsyncThrowingStream<String, any Error>.makeStream()
     let refused = lock.withLock {
+      requests.append(request)
       continuations.append(continuation)
       return refusing
     }
@@ -270,4 +272,10 @@ final class ScriptedEvents: EventSource, @unchecked Sendable {
   }
 
   var connections: Int { lock.withLock { continuations.count } }
+  var lastRequest: URLRequest? { lock.withLock { requests.last } }
+
+  /// Ends every open connection, as the server closing the socket does.
+  func close() {
+    for continuation in lock.withLock({ continuations }) { continuation.finish() }
+  }
 }

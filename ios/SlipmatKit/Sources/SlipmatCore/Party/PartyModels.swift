@@ -8,10 +8,14 @@ public struct PartyState: Codable, Sendable, Hashable {
   /// Gets playback controls, removal and End Party. True for everyone when the server has no
   /// password.
   public var isHost: Bool
+  /// Where guests outside the house reach the party, without a trailing slash, when the server
+  /// has a public address. Nil from servers older than the guest port.
+  public var publicUrl: String?
 
-  public init(party: PartyView?, isHost: Bool) {
+  public init(party: PartyView?, isHost: Bool, publicUrl: String? = nil) {
     self.party = party
     self.isHost = isHost
+    self.publicUrl = publicUrl
   }
 }
 
@@ -37,11 +41,15 @@ public struct PartyView: Codable, Sendable, Hashable, Identifiable {
   /// Guests can search and add songs.
   public var canAdd: Bool
   public var hideExplicit: Bool
+  /// Goes in the invite link, and on every request through the guest port. Changes when the host
+  /// makes a new link. Nil from servers older than the guest port.
+  public var inviteToken: String?
 
   public init(
     id: String, presetId: String?, presetName: String, groupId: String, groupName: String,
     transportState: String, positionSeconds: Double?, positionAt: Date, current: PartyTrack?,
-    played: [PartyTrack], upcoming: [PartyTrack], canAdd: Bool, hideExplicit: Bool
+    played: [PartyTrack], upcoming: [PartyTrack], canAdd: Bool, hideExplicit: Bool,
+    inviteToken: String? = nil
   ) {
     self.id = id
     self.presetId = presetId
@@ -56,6 +64,7 @@ public struct PartyView: Codable, Sendable, Hashable, Identifiable {
     self.upcoming = upcoming
     self.canAdd = canAdd
     self.hideExplicit = hideExplicit
+    self.inviteToken = inviteToken
   }
 
   public var isPlaying: Bool { transportState == "PLAYING" || transportState == "TRANSITIONING" }
@@ -147,6 +156,73 @@ enum PartyArt {
     guard let value, !value.isEmpty else { return nil }
     if value.hasPrefix("/") { return URL(string: value, relativeTo: server)?.absoluteURL }
     return URL(string: value)
+  }
+}
+
+/// The page guests open to join: `/party/<token>` on the public address when there is one, and on
+/// the address this app reaches the server at otherwise. Just `/party` from servers that don't
+/// know about invite tokens.
+public enum PartyInvite {
+  public static func url(server: URL, publicUrl: String?, token: String?) -> URL {
+    guard let token, !token.isEmpty else { return server.appending(path: "party") }
+    let base = publicUrl.flatMap { URL(string: $0) }.flatMap { $0.host() == nil ? nil : $0 } ?? server
+    return base.appending(path: "party").appending(path: token)
+  }
+}
+
+/// An "Open in app" link from the web party page:
+/// `slipmat://party?url=<percent-encoded base URL>&token=<invite token>`. It opens that party as a
+/// guest, whatever server the app is paired with.
+public struct PartyLink: Sendable, Hashable {
+  /// The server's address as the guest reached it, without a trailing slash: the guest port on
+  /// the network, or a public `https://` address.
+  public var baseURL: URL
+  public var token: String
+
+  public init(baseURL: URL, token: String) {
+    self.baseURL = baseURL
+    self.token = token
+  }
+
+  public init?(url: URL) {
+    guard url.scheme?.lowercased() == "slipmat",
+      let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      components.host?.lowercased() == "party"
+    else { return nil }
+    let items = components.queryItems ?? []
+    let value = { (name: String) in items.first { $0.name == name }?.value }
+    guard let token = value("token")?.trimmingCharacters(in: .whitespaces), !token.isEmpty,
+      let raw = value("url"), var base = URLComponents(string: raw),
+      let scheme = base.scheme?.lowercased(), scheme == "http" || scheme == "https",
+      let host = base.host, !host.isEmpty
+    else { return nil }
+    base.scheme = scheme
+    base.query = nil
+    base.fragment = nil
+    base.user = nil
+    base.password = nil
+    while base.path.hasSuffix("/") { base.path.removeLast() }
+    guard let baseURL = base.url else { return nil }
+    self.init(baseURL: baseURL, token: token)
+  }
+}
+
+/// `GET /api/public-access`, for the host: whether guests outside the house can reach the party.
+/// Only the parts the app shows.
+public struct PublicAccess: Decodable, Sendable, Hashable {
+  public struct Check: Decodable, Sendable, Hashable {
+    /// `ok`, `failed` or `unchecked`.
+    public var status: String
+    public var message: String?
+  }
+
+  /// Nil when there is no public address: invites only work on the home network.
+  public var url: String?
+  public var check: Check?
+
+  public init(url: String?, check: Check?) {
+    self.url = url
+    self.check = check
   }
 }
 
