@@ -24,6 +24,7 @@ struct PresetEditor: View {
         music
         playback
         if model.server.isPaired || draft.shrink != nil { windDown }
+        if model.server.isPaired || draft.partyMode { party }
         rules
         preview
         if !isNew {
@@ -241,6 +242,31 @@ struct PresetEditor: View {
       Text(model.server.isPaired
         ? "Your Slipmat server runs the timer, so this preset always starts through the server."
         : "Wind down needs a paired Slipmat server. This preset won't run from the phone alone.")
+    }
+  }
+
+  private var party: some View {
+    Section {
+      Toggle("Party Mode", systemImage: "party.popper", isOn: $draft.partyMode.animation())
+        .accessibilityIdentifier("partyModeToggle")
+      if draft.partyMode {
+        Toggle("Hide explicit songs", systemImage: "e.square", isOn: $draft.partyHideExplicit)
+        // With no password, the server makes everyone the host.
+        if model.server.pairedEndpoint?.authRequired == false {
+          Label {
+            Text("Your server has no password, so every guest also gets host controls: skipping, removing songs and ending the party.")
+          } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+          }
+          .font(.footnote)
+        }
+      }
+    } header: {
+      Text("Party")
+    } footer: {
+      Text(model.server.isPaired
+        ? "Guests on your Wi-Fi vote on what plays next and add songs. Party presets start through your server."
+        : "Party mode needs a paired Slipmat server. This preset won't run from the phone alone.")
     }
   }
 

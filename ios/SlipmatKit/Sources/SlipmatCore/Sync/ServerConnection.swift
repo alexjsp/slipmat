@@ -377,6 +377,13 @@ public final class ServerConnection {
 
   // MARK: - Internals
 
+  /// The paired server and token, for party requests: sending the token makes this device the
+  /// party's host.
+  var partyCredentials: (endpoint: ServerEndpoint, token: String)? {
+    guard let endpoint = pairedEndpoint, let token = tokens.read() else { return nil }
+    return (endpoint, token)
+  }
+
   private func currentAPI() -> SlipmatAPI? {
     guard let endpoint = pairedEndpoint, let token = tokens.read() else { return nil }
     return SlipmatAPI(baseURL: endpoint.baseURL, token: token, transport: transport)

@@ -1,0 +1,60 @@
+import Foundation
+
+/// The party routes (`packages/server/src/routes/party.ts`). All of them are public: a guest sends
+/// only its device id, and a paired app sends its token too, which makes it the host.
+extension SlipmatAPI {
+  func partyState() async throws -> PartyState { try await send("GET", "/api/party") }
+
+  func partySearch(_ query: String) async throws -> [PartySearchResult] {
+    let response: PartySearchResponse = try await send(
+      "GET", "/api/party/search", query: [URLQueryItem(name: "q", value: query)])
+    return response.results
+  }
+
+  func partyVote(trackID: String) async throws -> PartyState {
+    struct Body: Encodable { var trackId: String }
+    return try await send("POST", "/api/party/votes", body: Body(trackId: trackID))
+  }
+
+  func partyAdd(appleMusicID: String) async throws -> PartyState {
+    struct Body: Encodable { var appleMusicId: String }
+    return try await send("POST", "/api/party/tracks", body: Body(appleMusicId: appleMusicID))
+  }
+
+  func partyRemove(trackID: String) async throws -> PartyState {
+    try await send("DELETE", "/api/party/tracks/\(escape(trackID))")
+  }
+
+  func partyEnd() async throws -> PartyState { try await send("POST", "/api/party/end") }
+
+  /// The WebSocket for `/api/party/events`. The device goes in the query as well as the header,
+  /// as browsers can't set headers on a WebSocket and the server reads either.
+  func partyEventsRequest() -> URLRequest {
+    var components = URLComponents(url: url("/api/party/events"), resolvingAgainstBaseURL: false)!
+    components.scheme = components.scheme == "https" ? "wss" : "ws"
+    if let deviceID { components.queryItems = [URLQueryItem(name: "device", value: deviceID)] }
+    var request = URLRequest(url: components.url!)
+    if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    if let deviceID { request.setValue(deviceID, forHTTPHeaderField: Self.deviceHeader) }
+    return request
+  }
+}
+
+/// The random id a device sends on party requests, so the server can count its votes. Made once
+/// and kept; it isn't an account and says nothing about the device.
+public enum PartyDeviceID {
+  static let key = "slipmat.party.deviceID"
+
+  public static func current(in defaults: UserDefaults) -> String {
+    if let saved = defaults.string(forKey: key), isValid(saved) { return saved }
+    let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    defaults.set(id, forKey: key)
+    return id
+  }
+
+  /// The server's rule: 8–64 of `[A-Za-z0-9_-]`.
+  static func isValid(_ id: String) -> Bool {
+    (8...64).contains(id.count)
+      && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
+  }
+}

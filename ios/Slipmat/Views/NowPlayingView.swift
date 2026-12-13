@@ -151,6 +151,15 @@ struct NowPlayingView: View {
       // Not while the app is still working out which group to show at launch.
       .opacity(group == nil && !model.choseDefaultGroup ? 0 : 1)
       Spacer()
+      if model.party.party != nil {
+        Button(action: model.openParty) {
+          Image(systemName: "party.popper.fill").font(.headline).frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Party")
+        .accessibilityHint("Shows the party queue")
+      }
       if let group, group.hasSong {
         Button {
           showLyrics = true

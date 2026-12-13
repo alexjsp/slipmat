@@ -10,6 +10,8 @@ final class AppModel {
   let household: any SonosHousehold
   let store: PresetStore
   let server: ServerConnection
+  /// The party on the paired server, or, unpaired, on any Slipmat server Bonjour finds.
+  let party: PartySession
   let activator: PresetActivator
   private let lastGroup: LastGroupMemory
   private let playNextQueue = PlayNextQueue()
@@ -28,10 +30,14 @@ final class AppModel {
   private(set) var showingRememberedState = false
   private var snapshotTask: Task<Void, Never>?
 
-  init(household: any SonosHousehold, store: PresetStore, server: ServerConnection) {
+  init(
+    household: any SonosHousehold, store: PresetStore, server: ServerConnection,
+    party: PartySession
+  ) {
     self.household = household
     self.store = store
     self.server = server
+    self.party = party
     self.activator = PresetActivator(household: household)
     self.lastGroup = LastGroupMemory(defaults: AppGroup.defaults)
     self.snapshot = household.currentSnapshot
@@ -53,7 +59,8 @@ final class AppModel {
       store: store, defaults: AppGroup.defaults, keychainService: AppGroup.keychainService,
       keychainAccessGroup: AppGroup.usesFakeHousehold ? nil : AppGroup.keychainAccessGroup,
       deviceName: DeviceName.current)
-    return AppModel(household: household, store: store, server: server)
+    let party = PartySession(connection: server, defaults: AppGroup.defaults)
+    return AppModel(household: household, store: store, server: server, party: party)
   }
 
   // MARK: Lifecycle
@@ -82,6 +89,7 @@ final class AppModel {
       self.chooseDefaultGroupIfNeeded()
     }
     server.start()
+    party.start()
   }
 
   func enteredBackground() {
@@ -95,6 +103,7 @@ final class AppModel {
       await household.suspend()
     }
     server.suspend()
+    party.suspend()
   }
 
   private func observeHousehold() {
@@ -211,10 +220,50 @@ final class AppModel {
     lastGroup.remember(group.coordinatorZoneID)
   }
 
+  // MARK: Party
+
+  /// The party the person closed, so it stays closed until they open it again.
+  private var closedPartyID: String?
+  /// The party the person opened from Now Playing, whichever room was showing.
+  private var openedPartyID: String?
+
+  /// The party's group in this app's household, for the host's transport controls. Nil when the
+  /// app can't see it (another household, or speakers not found yet).
+  var partyGroup: SonosKit.Group? {
+    guard let party = party.party else { return nil }
+    return snapshot.group(containing: party.groupId)
+  }
+
+  /// The party takes over Now Playing: for a guest straight away, and for a paired host when
+  /// the party's room is the one showing, or when they ask for it.
+  var showsParty: Bool {
+    guard let current = party.party, closedPartyID != current.id else { return false }
+    guard server.isPaired else { return true }
+    if openedPartyID == current.id { return true }
+    guard let selected = selectedGroup else { return false }
+    return selected.memberZoneIDs.contains(current.groupId)
+  }
+
+  func openParty() {
+    guard let current = party.party else { return }
+    closedPartyID = nil
+    openedPartyID = current.id
+    if let group = partyGroup { selectedZoneID = group.coordinatorZoneID }
+  }
+
+  func closeParty() {
+    closedPartyID = party.party?.id
+    openedPartyID = nil
+  }
+
   // MARK: Transport
 
   func togglePlayPause() {
     guard let group = selectedGroup else { return }
+    togglePlayPause(group)
+  }
+
+  func togglePlayPause(_ group: SonosKit.Group) {
     touched(group)
     perform(haptic: true) { [household] in
       if group.transportState.isActive {
@@ -227,6 +276,10 @@ final class AppModel {
 
   func next() {
     guard let group = selectedGroup else { return }
+    next(group)
+  }
+
+  func next(_ group: SonosKit.Group) {
     touched(group)
     showSkipAhead(from: group)
     Haptics.tap()
@@ -310,6 +363,10 @@ final class AppModel {
 
   func previous() {
     guard let group = selectedGroup else { return }
+    previous(group)
+  }
+
+  func previous(_ group: SonosKit.Group) {
     touched(group)
     pendingSkip = nil
     perform(haptic: true) { [household] in try await household.previous(group: group.id) }
