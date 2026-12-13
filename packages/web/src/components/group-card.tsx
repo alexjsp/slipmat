@@ -1,7 +1,18 @@
 import type { Group, Zone } from '@slipmat/shared'
-import { Music, Pause, Play, Radio, SkipBack, SkipForward, Speaker, Tv } from 'lucide-react'
+import {
+  Music,
+  PartyPopper,
+  Pause,
+  Play,
+  Radio,
+  SkipBack,
+  SkipForward,
+  Speaker,
+  Tv,
+} from 'lucide-react'
 import { useState } from 'react'
 import { GroupSheet } from '@/components/group-sheet'
+import { StartPartyDialog } from '@/components/party/start-party-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -34,13 +45,17 @@ function formatTime(seconds: number) {
 export function GroupCard({
   group,
   zones,
+  canStartParty = false,
   onError,
 }: {
   group: Group
   zones: Zone[]
+  /** The viewer is the host and no party is on. */
+  canStartParty?: boolean
   onError: (message: string) => void
 }) {
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [partyOpen, setPartyOpen] = useState(false)
 
   const members = group.memberZoneIds
     .map((id) => zones.find((zone) => zone.id === id))
@@ -58,6 +73,8 @@ export function GroupCard({
   const transportDisabled = group.playbackKind === 'tv' || group.playbackKind === 'line-in'
   // Streams are a single non-skippable URI.
   const skipDisabled = transportDisabled || group.playbackKind === 'stream'
+  // A party is built on the group's queue, so only a queue with a song in it qualifies.
+  const showStartParty = canStartParty && group.playbackKind === 'queue' && track !== null
 
   const run = (action: () => Promise<unknown>) => () => {
     action().catch((err: Error) => onError(err.message))
@@ -195,8 +212,31 @@ export function GroupCard({
               </button>
             )}
           </div>
+
+          {showStartParty && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="shrink-0 px-2 text-rose-400 hover:text-rose-300 sm:px-3"
+              aria-label="Start party"
+              title="Start party"
+              onClick={() => setPartyOpen(true)}
+            >
+              <PartyPopper />
+              <span className="hidden sm:inline">Start party</span>
+            </Button>
+          )}
         </div>
       </Card>
+
+      {showStartParty && (
+        <StartPartyDialog
+          open={partyOpen}
+          onOpenChange={setPartyOpen}
+          groupId={group.coordinatorZoneId}
+          groupName={title}
+        />
+      )}
 
       <GroupSheet
         open={sheetOpen}

@@ -1,6 +1,7 @@
 import type { SystemState } from '@slipmat/shared'
 import { GroupCard } from '@/components/group-card'
 import { PartyBanner } from '@/components/party/party-banner'
+import { usePartyState } from '@/lib/party'
 
 export function NowPlayingPage({
   state,
@@ -9,16 +10,28 @@ export function NowPlayingPage({
   state: SystemState
   onError: (message: string) => void
 }) {
+  // One party socket for the page: the banner shows the party, and while there
+  // isn't one the host gets a way to start it on each card.
+  const { state: partyState } = usePartyState()
+  const party = partyState?.party ?? null
+  const canStartParty = (partyState?.isHost ?? false) && party === null
+
   // Rooms doing nothing are noise; a card per idle speaker buries what's playing.
   const active = state.groups.filter((group) => group.playbackKind !== 'idle')
   const idle = state.groups.filter((group) => group.playbackKind === 'idle')
 
   return (
     <div className="flex flex-col gap-3">
-      <PartyBanner />
+      {party && <PartyBanner party={party} />}
 
       {active.map((group) => (
-        <GroupCard key={group.id} group={group} zones={state.zones} onError={onError} />
+        <GroupCard
+          key={group.id}
+          group={group}
+          zones={state.zones}
+          canStartParty={canStartParty}
+          onError={onError}
+        />
       ))}
 
       {active.length === 0 && (

@@ -1,8 +1,8 @@
+import type { PartyView } from '@slipmat/shared'
 import { PartyPopper, QrCode } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'wouter'
 import { Button } from '@/components/ui/button'
-import { usePartyState } from '@/lib/party'
 import { InviteDialog } from './invite-dialog'
 
 /**
@@ -10,11 +10,8 @@ import { InviteDialog } from './invite-dialog'
  * lives on its own page outside the app's navigation, so without this the only
  * way there would be to know the address.
  */
-export function PartyBanner() {
-  const { state } = usePartyState()
+export function PartyBanner({ party }: { party: PartyView }) {
   const [inviteOpen, setInviteOpen] = useState(false)
-  const party = state?.party
-  if (!party) return null
 
   return (
     <>
@@ -25,7 +22,8 @@ export function PartyBanner() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="font-medium text-sm">
-              Party on: {party.presetName}{' '}
+              {/* A party started on what was already playing has no preset to name. */}
+              {party.presetId === null ? 'Party on' : `Party on: ${party.presetName}`}{' '}
               <span className="font-normal text-muted-foreground">in {party.groupName}</span>
             </p>
             <p className="mt-0.5 text-muted-foreground text-xs">

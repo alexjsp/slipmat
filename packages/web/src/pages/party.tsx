@@ -115,9 +115,10 @@ function NoParty({ isHost }: { isHost: boolean }) {
       </p>
       {isHost && (
         <p className="mt-4 text-muted-foreground text-xs">
-          You’re the host: play a preset with Party Mode on to start one.{' '}
-          <Link href="/presets" className="underline underline-offset-2 hover:text-foreground">
-            Go to presets
+          You’re the host: start one from a room playing its queue, or play a preset with Party Mode
+          on.{' '}
+          <Link href="/" className="underline underline-offset-2 hover:text-foreground">
+            Go to Now Playing
           </Link>
         </p>
       )}

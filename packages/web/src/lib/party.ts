@@ -2,6 +2,7 @@ import {
   PARTY_DEVICE_HEADER,
   type PartyEvent,
   type PartySearchResponse,
+  type PartyStartInput,
   type PartyState,
   type PartyTrack,
   type PartyView,
@@ -66,6 +67,7 @@ export const partyApi = {
     partyRequest<PartyState>('POST', '/api/party/tracks', { appleMusicId }),
   remove: (trackId: string) =>
     partyRequest<PartyState>('DELETE', `/api/party/tracks/${encodeURIComponent(trackId)}`),
+  start: (input: PartyStartInput) => partyRequest<PartyState>('POST', '/api/party/start', input),
   end: () => partyRequest<PartyState>('POST', '/api/party/end'),
   search: (q: string, signal?: AbortSignal) =>
     partyRequest<PartySearchResponse>(
