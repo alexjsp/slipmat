@@ -13,6 +13,8 @@ services:
     volumes:
       - ./data:/data
       # Uncomment with the tailscale service below, so Slipmat finds its address.
+      # (Already running Tailscale on this machine? Map /var/run/tailscale here
+      # instead, and run `tailscale funnel --bg 5545` once.)
       # - ./tailscale/run:/var/run/tailscale:ro
     # Every setting the server reads has to be listed here. Compose reads .env
     # for interpolation but injects nothing on its own, so a variable set in

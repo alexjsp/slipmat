@@ -54,7 +54,7 @@ export async function buildGuestServer(deps: GuestServerDeps): Promise<FastifyIn
   const hasWeb = existsSync(join(deps.webRoot, 'index.html'))
   if (hasWeb) {
     // The app's scripts, styles and icons, but no page but the party's.
-    await app.register(fastifyStatic, { root: deps.webRoot, index: false })
+    await app.register(fastifyStatic, { root: deps.webRoot, index: false, wildcard: false })
   }
   app.setNotFoundHandler((request, reply) => {
     const path = request.url.split('?')[0] ?? ''

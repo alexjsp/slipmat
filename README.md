@@ -75,9 +75,10 @@ checks that it works.
 - **Tailscale Funnel, with Docker Compose**: uncomment the `tailscale` service in
   [`compose.yml`](compose.yml) and add an auth key. Guests get a `https://slipmat.<tailnet>.ts.net`
   link and need nothing installed. Slipmat finds the address itself.
-- **Tailscale, on Unraid**: Unraid's own *Use Tailscale* switch for containers doesn't work with
-  host networking. Set the container's network to `br0`, which gives Slipmat its own address on your
-  network, then turn on *Use Tailscale* with *Funnel* on port `5545`.
+- **Tailscale, on Unraid**: with the Tailscale plugin installed, add a path to the container mapping
+  `/var/run/tailscale` to `/var/run/tailscale` (read-only), so Slipmat can find the address, and run
+  `tailscale funnel --bg 5545` on the server once. (Unraid's *Use Tailscale* switch for containers
+  doesn't work with the host networking Slipmat needs.)
 - **Your own tunnel or reverse proxy** (Cloudflare Tunnel, Caddy, nginx, …): point it at port
   `5545`, and set `SLIPMAT_PUBLIC_URL` (or the address in Settings) to where it's reachable.
 
