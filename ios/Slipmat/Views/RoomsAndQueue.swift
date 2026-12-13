@@ -71,7 +71,7 @@ private struct GroupRow: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      ArtworkImage(url: group.currentTrack?.artURL, cornerRadius: 8, placeholderSymbol: symbol)
+      ArtworkImage(url: group.currentTrack?.artURL, track: group.currentTrack, cornerRadius: 8, placeholderSymbol: symbol)
         .frame(width: 48, height: 48)
       VStack(alignment: .leading, spacing: 2) {
         Text(model.name(of: group)).font(.headline)
@@ -175,7 +175,7 @@ struct QueueSheet: View {
             jump(to: item)
           } label: {
             HStack(spacing: 12) {
-              ArtworkImage(url: item.track.artURL, cornerRadius: 6)
+              ArtworkImage(url: item.track.artURL, track: item.track, cornerRadius: 6)
                 .frame(width: 44, height: 44)
               VStack(alignment: .leading, spacing: 2) {
                 Text(item.track.title ?? "Unknown")

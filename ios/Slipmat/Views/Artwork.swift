@@ -176,6 +176,8 @@ final class ArtworkCache {
 /// Loads artwork for a URL and exposes it to a view.
 struct ArtworkImage: View {
   var url: URL?
+  /// The speaker's track the artwork belongs to, so an Apple Music song's can come from Apple.
+  var track: SonosKit.Track?
   var cornerRadius: CGFloat = 8
   var placeholderSymbol = "music.note"
 
@@ -203,7 +205,7 @@ struct ArtworkImage: View {
         artwork = hit
         return
       }
-      let loaded = await ArtworkCache.shared.load(url)
+      let loaded = await ArtworkCache.shared.load(url, for: track)
       withAnimation(.easeOut(duration: 0.25)) { artwork = loaded }
     }
   }

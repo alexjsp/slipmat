@@ -54,7 +54,7 @@ private struct MiniPlayer: View {
   var body: some View {
     if let group = model.selectedGroup {
       HStack(spacing: 12) {
-        ArtworkImage(url: group.currentTrack?.artURL, cornerRadius: 6)
+        ArtworkImage(url: group.currentTrack?.artURL, track: group.currentTrack, cornerRadius: 6)
           .frame(width: 32, height: 32)
         VStack(alignment: .leading, spacing: 0) {
           Text(group.currentTrack?.title ?? model.name(of: group)).font(.subheadline.weight(.semibold)).lineLimit(1)
