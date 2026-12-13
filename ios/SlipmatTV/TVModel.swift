@@ -25,9 +25,12 @@ final class TVModel {
   /// The room to show whenever it's playing. Nil shows any room that's playing.
   private(set) var chosenZoneID: String?
   var showSettings = false
+  /// The artwork's colours behind the screen, rather than black.
+  private(set) var artBackdrop: Bool
 
   private let defaults: UserDefaults
   private static let chosenZoneKey = "tv.chosenZone"
+  private static let artBackdropKey = "tv.artBackdrop"
   @ObservationIgnored private var snapshotTask: Task<Void, Never>?
 
   init(household: any SonosHousehold, server: ServerConnection, party: PartySession, defaults: UserDefaults) {
@@ -37,6 +40,7 @@ final class TVModel {
     self.defaults = defaults
     self.snapshot = household.currentSnapshot
     self.chosenZoneID = defaults.string(forKey: Self.chosenZoneKey)
+    self.artBackdrop = defaults.bool(forKey: Self.artBackdropKey)
     snapshotTask = Task { [weak self, household] in
       for await snapshot in household.snapshots() {
         self?.snapshot = snapshot
@@ -96,6 +100,20 @@ final class TVModel {
 
   /// Keep the screen on while there's something to show.
   var keepsAwake: Bool { screen != .idle }
+
+  func setArtBackdrop(_ on: Bool) {
+    artBackdrop = on
+    defaults.set(on, forKey: Self.artBackdropKey)
+  }
+
+  /// The playing song's artwork, for the backdrop.
+  var backdropArtURL: URL? {
+    switch screen {
+    case .party(let party): party.current.flatMap { self.party.artURL($0) }
+    case .room(let group): group.currentTrack?.artURL
+    case .idle: nil
+    }
+  }
 
   func choose(_ zoneID: String?) {
     chosenZoneID = zoneID

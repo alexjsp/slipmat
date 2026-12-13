@@ -31,6 +31,27 @@ final class TVArtworkCache {
     return nil
   }
 
+  /// The artwork drawn down to `side` pixels square, kept too. Drawn straight from a 1,000-pixel
+  /// original, a 64-point thumbnail skips most of the pixels and comes out jagged.
+  func load(_ url: URL, side: Int) async -> UIImage? {
+    let key = Self.key(url, side: side)
+    if let hit = images[key] { return hit }
+    guard let full = await load(url) else { return nil }
+    let longest = max(full.size.width * full.scale, full.size.height * full.scale)
+    guard CGFloat(side) < longest else { return full }
+    let factor = CGFloat(side) / longest
+    let size = CGSize(width: full.size.width * full.scale * factor, height: full.size.height * full.scale * factor)
+    let thumbnail = await full.byPreparingThumbnail(ofSize: size) ?? full
+    store(thumbnail, for: key)
+    return thumbnail
+  }
+
+  func cached(_ url: URL, side: Int) -> UIImage? { images[Self.key(url, side: side)] }
+
+  private static func key(_ url: URL, side: Int) -> URL {
+    url.appending(queryItems: [URLQueryItem(name: "slipmat-side", value: String(side))])
+  }
+
   private func store(_ image: UIImage, for url: URL) {
     images[url] = image
     order.append(url)
@@ -43,6 +64,9 @@ struct TVArtwork: View {
   var cornerRadius: CGFloat
 
   @State private var image: UIImage?
+  /// How many pixels across it's drawn, to load it at that size.
+  @State private var side = 0
+  @Environment(\.displayScale) private var displayScale
 
   var body: some View {
     ZStack {
@@ -62,20 +86,27 @@ struct TVArtwork: View {
     }
     .aspectRatio(1, contentMode: .fit)
     .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
-    .task(id: url) {
-      guard let url else {
-        image = nil
+    .onGeometryChange(for: Int.self) { Int(($0.size.width * displayScale).rounded(.up)) } action: {
+      side = $0
+    }
+    .task(id: Request(url: url, side: side)) {
+      guard let url, side > 0 else {
+        if url == nil { image = nil }
         return
       }
-      if let hit = TVArtworkCache.shared.cached(url) {
+      if let hit = TVArtworkCache.shared.cached(url, side: side) {
         image = hit
         return
       }
-      image = nil
-      let loaded = await TVArtworkCache.shared.load(url)
+      let loaded = await TVArtworkCache.shared.load(url, side: side)
       withAnimation(.easeInOut(duration: 0.4)) { image = loaded }
     }
   }
+}
+
+private struct Request: Equatable {
+  var url: URL?
+  var side: Int
 }
 
 enum TVQRCode {

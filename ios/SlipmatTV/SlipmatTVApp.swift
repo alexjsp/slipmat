@@ -46,7 +46,13 @@ struct TVRootView: View {
     // screen pads its own content clear of the overscan margins.
     .ignoresSafeArea()
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(.black)
+    .background {
+      if model.artBackdrop {
+        TVBackdrop(url: model.backdropArtURL)
+      } else {
+        Color.black.ignoresSafeArea()
+      }
+    }
     .foregroundStyle(.white)
     .focusable()
     .focusEffectDisabled()

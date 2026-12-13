@@ -142,6 +142,20 @@ struct TVSettingsView: View {
               chosen: model.chosenZoneID.map(group.memberZoneIDs.contains) ?? false
             ) { model.choose(group.coordinatorZoneID) }
           }
+
+          Text("Background")
+            .font(.system(size: 40, weight: .bold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 40)
+            .padding(.leading, -24)
+          option(
+            title: "Black", detail: nil, icon: "rectangle.fill", playing: false,
+            chosen: !model.artBackdrop
+          ) { model.setArtBackdrop(false) }
+          option(
+            title: "Album art", detail: "The playing song's colours, slowly moving",
+            icon: "photo.fill", playing: false, chosen: model.artBackdrop
+          ) { model.setArtBackdrop(true) }
         }
         .padding(.vertical, 20)
         .padding(.horizontal, 24)
