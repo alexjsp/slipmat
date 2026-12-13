@@ -1,12 +1,18 @@
 import type { ServerEvent } from '@slipmat/shared'
 import type { FastifyInstance } from 'fastify'
 import type { SystemStateStore } from '../state/store.js'
+import type { ChangeCounter } from '../sync/changes.js'
 
 export type SystemRoutesDeps = {
   store: SystemStateStore
+  /** Moves on every preset and blocklist write; paired devices pull when it does. */
+  changes: ChangeCounter
 }
 
-export async function registerSystemRoutes(app: FastifyInstance, { store }: SystemRoutesDeps) {
+export async function registerSystemRoutes(
+  app: FastifyInstance,
+  { store, changes }: SystemRoutesDeps,
+) {
   app.get('/api/system', async () => store.current)
 
   app.get('/api/events', { websocket: true }, (socket) => {
@@ -18,6 +24,12 @@ export async function registerSystemRoutes(app: FastifyInstance, { store }: Syst
 
     const onChange = (state: typeof store.current) => send({ type: 'state', state })
     store.on('change', onChange)
+    const onSyncChange = (cursor: number) => send({ type: 'syncChanged', cursor: String(cursor) })
+    changes.on('change', onSyncChange)
+    const detach = () => {
+      store.off('change', onChange)
+      changes.off('change', onSyncChange)
+    }
 
     socket.on('message', (raw: Buffer) => {
       try {
@@ -30,7 +42,7 @@ export async function registerSystemRoutes(app: FastifyInstance, { store }: Syst
       }
     })
 
-    socket.on('close', () => store.off('change', onChange))
-    socket.on('error', () => store.off('change', onChange))
+    socket.on('close', detach)
+    socket.on('error', detach)
   })
 }

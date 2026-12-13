@@ -23,6 +23,10 @@ ungrouping, modifying queues, saving or deleting Sonos playlists, and setting pl
 - `packages/shared` — Zod schemas and inferred types, imported by server and web.
 - `packages/server` — Fastify API, Sonos layer, SQLite (Drizzle), optional HomeKit bridge.
 - `packages/web` — Vite + React + Tailwind v4 + shadcn/ui.
+- `ios/` — the native iOS app (see `docs/IOS.md`). `ios/SlipmatKit` is a Swift package holding
+  `SonosKit` (UPnP, plus `FakeSonosHousehold`) and `SlipmatCore` (presets, rules, sync);
+  `ios/Slipmat.xcodeproj` uses Xcode 27.2's JSON `project.xcproj` format. `just ios-test` runs
+  the Swift tests, `just ios-run` launches the simulator against the fake household.
 
 ## Seeing the UI
 

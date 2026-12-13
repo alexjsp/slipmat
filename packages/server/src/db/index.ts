@@ -124,6 +124,26 @@ const DDL = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
+
+  // Sync with paired devices. `change_seq` is the value of the change counter
+  // (a settings row) at a preset's last write; rows from before sync existed
+  // keep 0, and a device's first sync is always a full one.
+  `ALTER TABLE presets ADD COLUMN change_seq INTEGER NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS presets_change_seq ON presets (change_seq)`,
+  `CREATE TABLE IF NOT EXISTS preset_tombstones (
+    id TEXT PRIMARY KEY,
+    deleted_at TEXT NOT NULL,
+    change_seq INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS preset_tombstones_change_seq ON preset_tombstones (change_seq)`,
+  `CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    last_seen_at TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS devices_token_hash ON devices (token_hash)`,
 ]
 
 export function openDatabase(options: { dataDir: string } | { inMemory: true }) {

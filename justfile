@@ -75,3 +75,17 @@ import? 'local/local.just'
 readme-images:
   ./scripts/screenshots screenshots
   pnpm --filter @slipmat/web exec tsx scripts/frame-screenshots.ts {{justfile_directory()}}/screenshots {{justfile_directory()}}/docs/images
+
+# --- iOS app (ios/) ---
+
+# Unit tests for SonosKit and SlipmatCore (fakes only, no speakers touched).
+ios-test:
+  cd ios/SlipmatKit && swift test
+
+# Build the iOS app for the simulator.
+ios-build device="iPhone 17":
+  xcodebuild -project ios/Slipmat.xcodeproj -scheme Slipmat -destination 'platform=iOS Simulator,name={{device}}' build
+
+# Build, install and launch the app in the simulator against the fake household.
+ios-run device="iPhone 17":
+  ./scripts/ios-run "{{device}}"

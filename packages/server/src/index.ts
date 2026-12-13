@@ -1,3 +1,4 @@
+import { type BonjourAdvertiser, startBonjour } from './bonjour.js'
 import { loadConfig } from './config.js'
 import { createLogger } from './logger.js'
 import { buildServer } from './server.js'
@@ -7,10 +8,12 @@ const logger = createLogger(config)
 
 async function main() {
   const app = await buildServer({ config, logger })
+  let bonjour: BonjourAdvertiser | undefined
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'shutting down')
     try {
+      await bonjour?.stop()
       await app.close()
       process.exit(0)
     } catch (err) {
@@ -23,6 +26,21 @@ async function main() {
 
   await app.listen({ host: config.host, port: config.port })
   logger.info({ host: config.host, port: config.port }, 'slipmat listening')
+
+  // Started here rather than in buildServer, so tests never advertise anything.
+  if (config.bonjour) {
+    try {
+      bonjour = await startBonjour({
+        port: config.port,
+        version: process.env.SLIPMAT_VERSION ?? 'dev',
+        authRequired: !!config.password,
+        logger,
+      })
+    } catch (err) {
+      // Discovery is a convenience; the app can still be given an address.
+      logger.error({ err }, 'could not advertise over Bonjour; continuing without it')
+    }
+  }
 }
 
 main().catch((err) => {

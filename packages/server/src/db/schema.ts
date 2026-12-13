@@ -21,7 +21,37 @@ export const presets = sqliteTable('presets', {
   position: integer('position').notNull().default(0),
   createdAt: text('created_at').notNull().default(now),
   updatedAt: text('updated_at').notNull().default(now),
+  /** The change counter at this row's last write; see sync/changes.ts. */
+  changeSeq: integer('change_seq').notNull().default(0),
 })
+
+/**
+ * A deleted preset, kept so a device that still has it learns it is gone, and
+ * so an older copy pushed later cannot bring it back.
+ */
+export const presetTombstones = sqliteTable(
+  'preset_tombstones',
+  {
+    id: text('id').primaryKey(),
+    deletedAt: text('deleted_at').notNull(),
+    changeSeq: integer('change_seq').notNull(),
+  },
+  (table) => [index('preset_tombstones_change_seq').on(table.changeSeq)],
+)
+
+/** A paired device (the iOS app), which signs in with a bearer token. */
+export const devices = sqliteTable(
+  'devices',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    /** SHA-256 of the token, hex. The token is random, so no salt or slow hash is needed. */
+    tokenHash: text('token_hash').notNull(),
+    createdAt: text('created_at').notNull().default(now),
+    lastSeenAt: text('last_seen_at'),
+  },
+  (table) => [uniqueIndex('devices_token_hash').on(table.tokenHash)],
+)
 
 export const presetZones = sqliteTable(
   'preset_zones',

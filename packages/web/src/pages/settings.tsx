@@ -1,6 +1,6 @@
-import type { HomeKitZone, Zone } from '@slipmat/shared'
+import type { DevicesResponse, HomeKitZone, Zone } from '@slipmat/shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Trash2 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { BlocklistEditor } from '@/components/blocklist-editor'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,7 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { getJson, putJson } from '@/lib/api'
+import { getJson, putJson, revokeDevice } from '@/lib/api'
 import { type HomeKitInfo, useHomeKit } from '@/lib/use-homekit'
 
 export function SettingsPage({ zones }: { zones: Zone[] }) {
@@ -66,6 +66,8 @@ export function SettingsPage({ zones }: { zones: Zone[] }) {
       )}
 
       <HomeAssistantCard />
+
+      <PairedDevicesCard />
 
       <Card className="gap-3 p-4">
         <h3 className="font-medium text-sm">Pause All Music webhook</h3>
@@ -237,6 +239,70 @@ function HomeKitRoomsCard({
  * itself it thinks it is in UTC. So this offers the zone of the device you are
  * reading it on, which is as close to "your time" as a shared server can get.
  */
+/** Phones paired with the iOS app, which sync presets and the blocklist. */
+function PairedDevicesCard() {
+  const client = useQueryClient()
+  const [error, setError] = useState<string | null>(null)
+  const query = useQuery({
+    queryKey: ['devices'],
+    queryFn: () => getJson<DevicesResponse>('/api/devices'),
+  })
+
+  const revoke = async (id: string) => {
+    setError(null)
+    try {
+      await revokeDevice(id)
+      await client.invalidateQueries({ queryKey: ['devices'] })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not unpair this device')
+    }
+  }
+
+  const devices = query.data?.devices ?? []
+
+  return (
+    <Card className="gap-3 p-4">
+      <h3 className="font-medium text-sm">Paired devices</h3>
+      {query.isPending ? (
+        <p className="text-muted-foreground text-sm">Loading…</p>
+      ) : devices.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          None yet. The Slipmat iOS app finds this server on the network and pairs from its own
+          settings, then keeps presets and blocked music in sync.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {devices.map((device) => (
+            <li key={device.id} className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm">{device.name}</span>
+                <span className="text-muted-foreground text-xs">
+                  {device.lastSeenAt
+                    ? `Last seen ${formatWhen(device.lastSeenAt)}`
+                    : `Paired ${formatWhen(device.createdAt)}, not seen since`}
+                </span>
+              </div>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={`Unpair ${device.name}`}
+                onClick={() => revoke(device.id)}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="text-destructive text-sm">{error}</p>}
+    </Card>
+  )
+}
+
+function formatWhen(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 function TimeZoneCard() {
   const client = useQueryClient()
   const [error, setError] = useState<string | null>(null)

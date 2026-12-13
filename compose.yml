@@ -47,6 +47,8 @@ services:
       SLIPMAT_SESSION_SECRET: ${SLIPMAT_SESSION_SECRET:-}
       # Fallback if SSDP discovery is blocked; a single speaker IP is enough.
       SLIPMAT_SEED_IP: ${SLIPMAT_SEED_IP:-}
+      # Lets the iOS app find this server on the network; 0 turns it off.
+      SLIPMAT_BONJOUR: ${SLIPMAT_BONJOUR:-1}
       SLIPMAT_HOMEKIT: ${SLIPMAT_HOMEKIT:-0}
       # Unset generates a PIN on first run; it is shown in Settings.
       SLIPMAT_HOMEKIT_PIN: ${SLIPMAT_HOMEKIT_PIN:-}
