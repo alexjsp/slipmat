@@ -63,6 +63,26 @@ their phone (or the iOS app) and vote on what plays next. No login or app needed
 
 Set `SLIPMAT_STOREFRONT` to your Apple Music country so guests search the right catalogue.
 
+### Guests outside your home
+
+Guests on mobile data, or on a guest network that can't see your server, can join too, through a
+second, guest-only port (`5545`). That port serves the party and nothing else: everyone who comes
+in through it is a guest, every request needs the current party's invite link, and the link stops
+working when the party ends or you make a new one. Put that port, and only that one, on the
+internet, and invites use the public link automatically. Settings shows the address in use and
+checks that it works.
+
+- **Tailscale Funnel, with Docker Compose**: uncomment the `tailscale` service in
+  [`compose.yml`](compose.yml) and add an auth key. Guests get a `https://slipmat.<tailnet>.ts.net`
+  link and need nothing installed. Slipmat finds the address itself.
+- **Tailscale, on Unraid**: Unraid's own *Use Tailscale* switch for containers doesn't work with
+  host networking. Set the container's network to `br0`, which gives Slipmat its own address on your
+  network, then turn on *Use Tailscale* with *Funnel* on port `5545`.
+- **Your own tunnel or reverse proxy** (Cloudflare Tunnel, Caddy, nginx, …): point it at port
+  `5545`, and set `SLIPMAT_PUBLIC_URL` (or the address in Settings) to where it's reachable.
+
+Never expose port `5544` this way: that's the whole of Slipmat, including the host's controls.
+
 ## Sources and integrations
 
 <img src="docs/images/sources.png" alt="Pasting a streaming link as a source, and the settings page">
@@ -139,6 +159,8 @@ See [`.env.example`](.env.example) for the full list. The ones that matter:
 | `SLIPMAT_PASSWORD` | — | **Optional.** Setting it turns authentication on; unset means no login. |
 | `SLIPMAT_SESSION_SECRET` | generated | Signs login sessions. Generated and stored on first run if unset. |
 | `SLIPMAT_PORT` | `5544` | |
+| `SLIPMAT_GUEST_PORT` | `5545` | The guest-only party port, for a tunnel to put on the internet. See [Guests outside your home](#guests-outside-your-home). |
+| `SLIPMAT_PUBLIC_URL` | — | Where the guest port is reachable from outside, for invite links. Not needed with Tailscale Funnel, which is detected. |
 | `SLIPMAT_SEED_IP` | — | Discovery fallback. |
 | `SLIPMAT_STOREFRONT` | `us` | Apple Music country (`gb`, `us`, …) that party guests search. |
 | `SLIPMAT_BONJOUR` | `1` | Advertises `_slipmat._tcp` over mDNS so the iOS app finds the server. `0` turns it off. |

@@ -12,6 +12,8 @@ services:
     network_mode: host
     volumes:
       - ./data:/data
+      # Uncomment with the tailscale service below, so Slipmat finds its address.
+      # - ./tailscale/run:/var/run/tailscale:ro
     # Every setting the server reads has to be listed here. Compose reads .env
     # for interpolation but injects nothing on its own, so a variable set in
     # .env and missing below is silently ignored — the app starts happily on the
@@ -26,6 +28,14 @@ services:
       PGID: ${PGID:-10001}
       SLIPMAT_HOST: ${SLIPMAT_HOST:-0.0.0.0}
       SLIPMAT_PORT: ${SLIPMAT_PORT:-5544}
+      # The party and nothing else, with everyone a guest: the port to put on
+      # the internet so guests off your Wi-Fi can join. See the tailscale
+      # service below, or point your own tunnel or reverse proxy at it.
+      SLIPMAT_GUEST_PORT: ${SLIPMAT_GUEST_PORT:-5545}
+      # Where that port is reachable from outside, such as
+      # https://party.example.com, for invite links. Not needed with the
+      # tailscale service below, which Slipmat finds by itself.
+      SLIPMAT_PUBLIC_URL: ${SLIPMAT_PUBLIC_URL:-}
       SLIPMAT_DATA_DIR: /data
       SLIPMAT_LOG_LEVEL: ${SLIPMAT_LOG_LEVEL:-info}
       # Extra hostnames to accept in the Host header, comma separated. Additive:
@@ -64,3 +74,49 @@ services:
       SLIPMAT_MQTT_DISCOVERY_PREFIX: ${SLIPMAT_MQTT_DISCOVERY_PREFIX:-homeassistant}
       SLIPMAT_MQTT_BASE_TOPIC: ${SLIPMAT_MQTT_BASE_TOPIC:-slipmat}
     restart: unless-stopped
+
+  # Optional: let party guests join from anywhere, mobile data included, with
+  # Tailscale Funnel. Guests need nothing installed; they get a link like
+  # https://slipmat.your-tailnet.ts.net/party/… that reaches only the party.
+  #
+  # 1. In the Tailscale admin console, turn on MagicDNS and HTTPS, and allow
+  #    Funnel (Access controls → nodeAttrs "funnel"). Make an auth key.
+  # 2. Put TS_AUTHKEY=tskey-… in .env.
+  # 3. Uncomment this service, the configs block at the end, and the
+  #    ./tailscale/run volume on slipmat above, then `docker compose up -d`.
+  #
+  # tailscale:
+  #   image: tailscale/tailscale:latest
+  #   container_name: slipmat-tailscale
+  #   hostname: slipmat
+  #   environment:
+  #     TS_AUTHKEY: ${TS_AUTHKEY:-}
+  #     TS_STATE_DIR: /var/lib/tailscale
+  #     TS_SOCKET: /var/run/tailscale/tailscaled.sock
+  #     TS_SERVE_CONFIG: /config/serve.json
+  #     TS_USERSPACE: 'true'
+  #   volumes:
+  #     - ./tailscale/state:/var/lib/tailscale
+  #     - ./tailscale/run:/var/run/tailscale
+  #   configs:
+  #     - source: tailscale-serve
+  #       target: /config/serve.json
+  #   # Slipmat is on the host's network; this is how to reach it from here.
+  #   extra_hosts:
+  #     - host.docker.internal:host-gateway
+  #   restart: unless-stopped
+
+# configs:
+#   tailscale-serve:
+#     # Funnel on 443, to the guest port only. Change 5545 if you changed
+#     # SLIPMAT_GUEST_PORT.
+#     content: |
+#       {
+#         "TCP": { "443": { "HTTPS": true } },
+#         "Web": {
+#           "$${TS_CERT_DOMAIN}:443": {
+#             "Handlers": { "/": { "Proxy": "http://host.docker.internal:5545" } }
+#           }
+#         },
+#         "AllowFunnel": { "$${TS_CERT_DOMAIN}:443": true }
+#       }
