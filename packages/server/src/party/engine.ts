@@ -229,7 +229,8 @@ export class PartyEngine {
     clearTimeout(this.arrangeTimer)
     this.arrangeTimer = undefined
     this.arrangeDeadline = null
-    this.persist()
+    // Tell everyone watching, or guests keep seeing a party that's over.
+    this.changed()
   }
 
   // --- what guests see --------------------------------------------------------

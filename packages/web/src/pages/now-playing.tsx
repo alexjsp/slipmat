@@ -1,5 +1,6 @@
 import type { SystemState } from '@slipmat/shared'
 import { GroupCard } from '@/components/group-card'
+import { PartyBanner } from '@/components/party/party-banner'
 
 export function NowPlayingPage({
   state,
@@ -14,6 +15,8 @@ export function NowPlayingPage({
 
   return (
     <div className="flex flex-col gap-3">
+      <PartyBanner />
+
       {active.map((group) => (
         <GroupCard key={group.id} group={group} zones={state.zones} onError={onError} />
       ))}

@@ -85,3 +85,14 @@
       env(safe-area-inset-left);
   }
 }
+
+/* The party page's "now playing" bars. */
+@keyframes equaliser {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}

@@ -266,11 +266,14 @@ describe('PartyEngine', () => {
     expect(engine.active).toBe(false)
   })
 
-  it('ends when another preset takes over its speakers', () => {
+  it('ends when another preset takes over its speakers, and tells whoever is watching', () => {
+    let changes = 0
+    engine.on('change', () => changes++)
     engine.replacing(['RINCON_OFFICE01400'])
     expect(engine.active).toBe(true)
     engine.replacing([KITCHEN])
     expect(engine.active).toBe(false)
+    expect(changes).toBe(1)
   })
 
   it('survives a restart', async () => {

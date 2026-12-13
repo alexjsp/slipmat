@@ -11,8 +11,8 @@
     "test": "echo 'no tests in web yet' && exit 0"
   },
   "dependencies": {
-    "@slipmat/shared": "workspace:*",
     "@radix-ui/react-slot": "^1.2.4",
+    "@slipmat/shared": "workspace:*",
     "@tanstack/react-query": "^5.101.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -23,6 +23,7 @@
     "react-dom": "^19.2.8",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.4.1",
+    "uqr": "^0.1.3",
     "wouter": "^3.10.0",
     "zod": "^4.4.3"
   },
