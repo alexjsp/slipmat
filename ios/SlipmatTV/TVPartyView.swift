@@ -92,12 +92,11 @@ struct TVPartyView: View {
         }
       }
       .animation(.spring(response: 0.6, dampingFraction: 0.85), value: party.upcoming.map(\.id))
-      Spacer(minLength: 0)
     }
     .padding(.horizontal, 80)
     .padding(.vertical, 70)
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    // Anything that still doesn't fit is cut off at the bottom rather than pushing the top off.
+    // Centred top to bottom, like the QR code beside it.
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .clipped()
   }
 }
