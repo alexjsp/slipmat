@@ -15,6 +15,8 @@ struct RootView: View {
         ZStack {
           if model.showsParty {
             PartyScreen().transition(.opacity)
+              // A guest from a link is here for the party, and nothing else in the app is theirs.
+              .toolbarVisibility(model.party.link != nil ? .hidden : .automatic, for: .tabBar)
           } else {
             NowPlayingView().transition(.opacity)
           }

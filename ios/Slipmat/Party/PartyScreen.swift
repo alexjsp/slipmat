@@ -12,6 +12,7 @@ struct PartyScreen: View {
   @State private var showSearch = false
   @State private var showInvite = false
   @State private var confirmEnd = false
+  @State private var confirmLeave = false
   @State private var showVolume = false
   /// Ties the host's volume bar to the panel, so one grows into the other.
   @Namespace private var volumeSpace
@@ -25,13 +26,18 @@ struct PartyScreen: View {
         VStack(spacing: 0) {
           PartyHeader(
             party: party, isHost: session.isHost, isLinked: session.link != nil,
-            invite: { showInvite = true }, end: { confirmEnd = true }, leave: leave
+            invite: { showInvite = true }, end: { confirmEnd = true }, leave: { confirmLeave = true }
           )
           // On the header, so the confirmation points at the menu it came from.
           .confirmationDialog("End the party?", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("End Party", role: .destructive) { end() }
           } message: {
             Text("Guests won't be able to vote or add songs any more. The music keeps playing.")
+          }
+          .confirmationDialog("Leave the party?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave Party", role: .destructive, action: leave)
+          } message: {
+            Text("To come back, open the invite link again.")
           }
           if let problem = session.linkProblem {
             Label(problem, systemImage: "wifi.exclamationmark")
