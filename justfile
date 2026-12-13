@@ -89,3 +89,7 @@ ios-build device="iPhone 17":
 # Build, install and launch the app in the simulator against the fake household.
 ios-run device="iPhone 17":
   ./scripts/ios-run "{{device}}"
+
+# Build, install and launch the Apple TV app in the simulator against the fake household.
+tv-run device="Apple TV 4K (4th generation) (at 1080p)" *args:
+  ./scripts/tv-run "{{device}}" {{args}}

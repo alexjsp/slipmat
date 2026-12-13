@@ -27,6 +27,7 @@ ungrouping, modifying queues, saving or deleting Sonos playlists, and setting pl
   `SonosKit` (UPnP, plus `FakeSonosHousehold`) and `SlipmatCore` (presets, rules, sync);
   `ios/Slipmat.xcodeproj` uses Xcode 27.2's JSON `project.xcproj` format. `just ios-test` runs
   the Swift tests, `just ios-run` launches the simulator against the fake household.
+  `ios/SlipmatTV` is the read-only Apple TV display; `just tv-run` launches it.
 
 ## Seeing the UI
 

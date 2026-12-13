@@ -49,6 +49,21 @@
     },
     { "kind": "folder", "path": "Shared", "target-membership": [ "Slipmat", "SlipmatControls" ] },
     {
+      "kind": "folder",
+      "path": "SlipmatTV",
+      "target-membership": [
+        "SlipmatTV",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "SlipmatTV",
+          "exclusions": [
+            "Info.plist",
+          ],
+        },
+      ],
+    },
+    {
       "kind": "group",
       "name": "Packages",
       "children": [
@@ -60,6 +75,7 @@
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/Slipmat.app", "id": "5A1E0000000000000000A001", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/SlipmatTV.app", "id": "5A1E0000000000000000A003", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/SlipmatControls.appex", "id": "5A1E0000000000000000A002", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "Slipmat/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
@@ -149,6 +165,46 @@
         "PRODUCT_BUNDLE_IDENTIFIER": "com.homegrownsoftware.slipmat.controls",
         "SKIP_INSTALL": "YES",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+      },
+    }, {
+      "name": "SlipmatTV",
+      "id": "5A1E0000000000000000B003",
+      "product": "id:5A1E0000000000000000A003",
+      "product-type": "application",
+      "build-phases": [
+        "compile-sources",
+        "resources",
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "SonosKit",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "product-name": "SlipmatCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "SlipmatTV/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Slipmat",
+        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.music",
+        "INFOPLIST_KEY_NSLocalNetworkUsageDescription": "Slipmat finds the Sonos speakers and Slipmat server on your home network to show what's playing.",
+        "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
+        "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+        ],
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.homegrownsoftware.slipmat.tv",
+        "SDKROOT": "appletvos",
+        "SUPPORTED_PLATFORMS": "appletvos appletvsimulator",
+        "TARGETED_DEVICE_FAMILY": "3",
+        "TVOS_DEPLOYMENT_TARGET": "26.0",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
         "SWIFT_EMIT_LOC_STRINGS": "YES",
       },
     },
