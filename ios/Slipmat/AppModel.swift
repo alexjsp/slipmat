@@ -453,6 +453,11 @@ final class AppModel {
 
   func setGroupVolume(_ volume: Int) {
     guard let group = selectedGroup else { return }
+    setGroupVolume(volume, in: group)
+  }
+
+  /// For a group that may not be the selected one, such as the party's.
+  func setGroupVolume(_ volume: Int, in group: SonosKit.Group) {
     touched(group)
     groupVolumeThrottle.submit { [household, weak self] in
       do { try await household.setGroupVolume(group: group.id, volume) } catch {
@@ -473,6 +478,10 @@ final class AppModel {
 
   func toggleGroupMute() {
     guard let group = selectedGroup else { return }
+    toggleGroupMute(group)
+  }
+
+  func toggleGroupMute(_ group: SonosKit.Group) {
     perform(haptic: true) { [household] in
       try await household.setGroupMute(group: group.id, !group.muted)
     }

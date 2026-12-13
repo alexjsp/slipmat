@@ -537,7 +537,8 @@ private struct TransportControls: View {
 
 /// The group volume at a glance. It doesn't change anything itself: tapping it opens the volume
 /// panel, so a stray touch can't blast the room.
-private struct VolumeControl: View {
+/// The group's volume as a bar, which opens `VolumePanel` (sharing its glass) when tapped.
+struct VolumeControl: View {
   var group: SonosKit.Group
   var space: Namespace.ID
   var open: () -> Void

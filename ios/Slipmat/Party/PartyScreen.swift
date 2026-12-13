@@ -3,15 +3,18 @@ import SonosKit
 import SwiftUI
 
 /// Now Playing built around the queue: what played, what's on, and what's coming, in the order
-/// the votes put it. Tapping a song coming up votes for it. The host also gets the transport, a
-/// swipe to remove, an invite and End Party. A party opened from a link shows while it joins, and
-/// says so when it's over, until the guest leaves it.
+/// the votes put it. Tapping a song coming up votes for it. The host also gets the transport, the
+/// volume, a press-and-hold to remove, an invite and End Party. A party opened from a link shows
+/// while it joins, and says so when it's over, until the guest leaves it.
 struct PartyScreen: View {
   @Environment(AppModel.self) private var model
   @State private var artwork: Artwork?
   @State private var showSearch = false
   @State private var showInvite = false
   @State private var confirmEnd = false
+  @State private var showVolume = false
+  /// Ties the host's volume bar to the panel, so one grows into the other.
+  @Namespace private var volumeSpace
 
   var body: some View {
     let session = model.party
@@ -39,9 +42,17 @@ struct PartyScreen: View {
               .frame(maxWidth: .infinity, alignment: .leading)
           }
           PartyQueue(party: party)
+            // With the volume panel up, a tap anywhere else puts it away.
+            .overlay {
+              if showVolume {
+                Color.clear.contentShape(.rect).onTapGesture { setVolumePanel(false) }
+              }
+            }
         }
         .safeAreaInset(edge: .bottom) {
-          if party.canAdd {
+          if session.isHost, let group = model.partyGroup {
+            hostControls(group, canAdd: party.canAdd)
+          } else if party.canAdd {
             Button {
               showSearch = true
             } label: {
@@ -90,6 +101,42 @@ struct PartyScreen: View {
 
   private func leave() {
     withAnimation { model.leavePartyLink() }
+  }
+
+  /// The host gets the party's volume, the same bar and panel as Now Playing's, beside a plus
+  /// for adding a song.
+  private func hostControls(_ group: SonosKit.Group, canAdd: Bool) -> some View {
+    GlassEffectContainer(spacing: 12) {
+      if showVolume {
+        VolumePanel(group: group, space: volumeSpace)
+      } else {
+        HStack(spacing: 12) {
+          VolumeControl(group: group, space: volumeSpace) { setVolumePanel(true) }
+          if canAdd {
+            Button {
+              showSearch = true
+            } label: {
+              Image(systemName: "plus")
+                .font(.title3.weight(.semibold))
+                .frame(width: 56, height: 56)
+                .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .glassEffect(.regular.tint(.red).interactive(), in: .circle)
+            .accessibilityLabel("Add a Song")
+            .accessibilityIdentifier("partyAddSong")
+          }
+        }
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.bottom, 12)
+    .onChange(of: group.id) { showVolume = false }
+  }
+
+  private func setVolumePanel(_ open: Bool) {
+    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showVolume = open }
   }
 
   private func end() {
@@ -178,6 +225,17 @@ private struct PartyHeader: View {
   }
 }
 
+/// Lands a scroll on `offset` when it was going to stop within `distance` of it anyway.
+private struct SnapNear: ScrollTargetBehavior {
+  var offset: CGFloat?
+  var distance: CGFloat
+
+  func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+    guard let offset, abs(target.rect.minY - offset) < distance else { return }
+    target.rect.origin.y = offset
+  }
+}
+
 /// Played tracks, then the current one, then what's coming. It opens on the current track, so
 /// what already played is only there for someone who scrolls up.
 private struct PartyQueue: View {
@@ -189,29 +247,22 @@ private struct PartyQueue: View {
   /// of the way: a little under one played row, so scrolling up to read them still works.
   private static let snapDistance: CGFloat = 56
 
-  /// Where the current card's top and the list's top are on screen, and how far apart they were
-  /// the last time the list put the card in its natural spot. The gap is measured rather than
-  /// worked out, because the list's own spacing decides it.
-  @State private var cardTop: CGFloat?
-  @State private var listTop: CGFloat = 0
-  @State private var naturalGap: CGFloat?
+  /// How far the list is scrolled, and how far it was the last time it put the current song in
+  /// its natural spot. Measured rather than worked out, because the list's own spacing decides it.
+  @State private var offset: CGFloat = 0
+  @State private var naturalOffset: CGFloat?
 
   var body: some View {
     let session = model.party
     ScrollViewReader { proxy in
-      List {
+      // A scroll view rather than a List, which ignores scroll target behaviours.
+      ScrollView {
+        LazyVStack(spacing: 0) {
         ForEach(party.played) { track in
           PlayedRow(track: track, artURL: session.artURL(track))
             .partyRow()
         }
         CurrentCard(party: party, isHost: session.isHost)
-          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-            cardTop = $0
-          }
-          // A row scrolled out of sight stops reporting where it is.
-          .onScrollVisibilityChange(threshold: 0.01) { visible in
-            if !visible { cardTop = nil }
-          }
           .partyRow(vertical: 10)
           .id(Self.currentID)
         if party.upcoming.isEmpty {
@@ -238,7 +289,7 @@ private struct PartyQueue: View {
               busy: session.voting.contains(track.id)
             ) { vote(track) }
             .partyRow()
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            .contextMenu {
               if session.isHost {
                 Button("Remove", systemImage: "trash", role: .destructive) { remove(track) }
               }
@@ -247,24 +298,18 @@ private struct PartyQueue: View {
         }
         // Room to scroll the last song clear of the Add button.
         Color.clear.frame(height: 24).partyRow()
+        }
       }
-      .listStyle(.plain)
-      .scrollContentBackground(.hidden)
       .scrollEdgeEffectHidden(true, for: .top)
       .animation(.spring(response: 0.45, dampingFraction: 0.82), value: party.upcoming.map(\.id))
       .animation(.spring(response: 0.45, dampingFraction: 0.82), value: party.played.map(\.id))
-      .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-        listTop = $0
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, new in
+        offset = new
       }
-      // Coming to rest just short of (or just past) the opening position looks like a mistake,
-      // so finish the job. Further away, the person meant to be there.
-      .onScrollPhaseChange { _, phase in
-        guard phase == .idle, let cardTop, let naturalGap else { return }
-        let distance = cardTop - listTop - naturalGap
-        if abs(distance) > 1, abs(distance) < Self.snapDistance {
-          settle(proxy, animated: true)
-        }
-      }
+      // A drag that would come to rest just short of (or just past) the opening position looks
+      // like a near miss, so it's steered there as it lets go and lands in one movement. Further
+      // away, the person meant to be where they're going.
+      .scrollTargetBehavior(SnapNear(offset: naturalOffset, distance: Self.snapDistance))
       .onAppear { settle(proxy, animated: false) }
       // A new song moves the last one up into Played; keep the current one at the top.
       .onChange(of: party.current?.id) { settle(proxy, animated: true) }
@@ -281,7 +326,7 @@ private struct PartyQueue: View {
     }
     Task {
       try? await Task.sleep(for: .milliseconds(500))
-      if let cardTop { naturalGap = cardTop - listTop }
+      naturalOffset = offset
     }
   }
 
@@ -364,9 +409,7 @@ private struct PartyEndedView: View {
 extension View {
   /// A row of the party list: no separators or row background, so the backdrop shows through.
   fileprivate func partyRow(vertical: CGFloat = 3) -> some View {
-    listRowBackground(Color.clear)
-      .listRowSeparator(.hidden)
-      .listRowInsets(EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16))
+    padding(EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16))
   }
 }
 
