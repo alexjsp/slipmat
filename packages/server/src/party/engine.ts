@@ -40,7 +40,8 @@ type PlayedTrack = Pick<
 /** Everything a party needs to survive a restart. */
 type PartyRecord = {
   id: string
-  presetId: string
+  /** Null for a party started on a queue that was already playing. */
+  presetId: string | null
   presetName: string
   groupId: string
   shuffle: boolean
@@ -198,6 +199,65 @@ export class PartyEngine {
     this.logger.info({ presetId: preset.id, groupId }, 'party started')
     this.persist()
     this.enqueue(() => this.sync({ arrange: true }))
+  }
+
+  /**
+   * Turn what a group is already playing from its queue into a party, without
+   * interrupting it.
+   *
+   * The songs before the playing one have been heard already, so they go round
+   * to the back as if played, and the rest keep their order: the party carries
+   * on from where the queue was. Rearranging the queue never stops the song.
+   */
+  async adopt(groupId: string, options: { hideExplicit: boolean; shuffle: boolean }) {
+    if (this.record) throw new PartyError('There’s already a party on', 409)
+    const group = this.deps.driver
+      .snapshot()
+      .groups.find(
+        (candidate) =>
+          candidate.coordinatorZoneId === groupId || candidate.memberZoneIds.includes(groupId),
+      )
+    if (!group) throw new PartyError('Those speakers aren’t around right now', 404)
+    if (
+      !isOwnQueueUri(group.transportUri, group.coordinatorZoneId) ||
+      group.queueTrackNumber === null
+    ) {
+      throw new PartyError('A party needs music playing from the queue', 409)
+    }
+    // Sonos shuffle off, so the speaker plays the queue in the party's order,
+    // and repeat on so the party never runs out. Neither interrupts the song.
+    await this.deps.driver.setPlayMode(group.coordinatorZoneId, 'REPEAT_ALL')
+
+    const record: PartyRecord = {
+      id: randomUUID(),
+      presetId: null,
+      presetName: 'Party',
+      groupId: group.coordinatorZoneId,
+      shuffle: options.shuffle,
+      hideExplicit: options.hideExplicit,
+      startedAt: new Date(this.now()).toISOString(),
+      filling: false,
+      entries: [],
+      physical: [],
+      currentId: null,
+      currentNumber: null,
+      votes: [],
+      played: [],
+      nextUnplayed: 0,
+      nextPlayed: PLAYED_BASE,
+    }
+    this.record = record
+    this.logger.info({ groupId: record.groupId }, 'party started on the playing queue')
+    await this.enqueue(async () => {
+      await this.sync({ arrange: false })
+      if (this.record !== record || !record.currentId) return
+      const current = record.physical.indexOf(record.currentId)
+      for (const id of record.physical.slice(0, current)) {
+        const entry = record.entries.find((candidate) => candidate.id === id)
+        if (entry) entry.baseOrder = record.nextPlayed++
+      }
+      await this.sync({ arrange: true })
+    })
   }
 
   /** Read the speaker's queue back now rather than at the next poll. */

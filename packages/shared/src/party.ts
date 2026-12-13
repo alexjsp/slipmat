@@ -42,7 +42,8 @@ export type PartyTrack = z.infer<typeof partyTrackSchema>
 
 export const partyViewSchema = z.object({
   id: z.string(),
-  presetId: z.string(),
+  /** Null when the party was started on a queue that was already playing. */
+  presetId: z.string().nullable(),
   presetName: z.string(),
   /** The coordinator zone of the group the party plays on. */
   groupId: z.string(),
@@ -75,6 +76,14 @@ export type PartyVoteInput = z.infer<typeof partyVoteInputSchema>
 /** Only the catalogue id: the server looks the song up itself rather than trusting a guest's metadata. */
 export const partyAddInputSchema = z.object({ appleMusicId: z.string().regex(/^\d{1,20}$/) })
 export type PartyAddInput = z.infer<typeof partyAddInputSchema>
+
+/** Start a party on what a group is already playing from its queue. */
+export const partyStartInputSchema = z.object({
+  groupId: z.string().min(1),
+  hideExplicit: z.boolean().default(false),
+  shuffle: z.boolean().default(false),
+})
+export type PartyStartInput = z.input<typeof partyStartInputSchema>
 
 export const partySearchResultSchema = z.object({
   appleMusicId: z.string(),

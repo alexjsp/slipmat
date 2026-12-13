@@ -276,6 +276,49 @@ describe('PartyEngine', () => {
     expect(changes).toBe(1)
   })
 
+  it('joins a queue that’s already playing, carrying on from where it was', async () => {
+    engine.end('test')
+    await driver.setPlayMode(KITCHEN, 'SHUFFLE')
+    await driver.seekToTrack(KITCHEN, 3)
+    store.refresh()
+    const before = driver.calls.length
+
+    await engine.adopt(KITCHEN, { hideExplicit: false, shuffle: false })
+
+    const view = engine.view('guest-one', false).party
+    expect(view?.current?.title).toBe('Song 3')
+    expect(view?.presetId).toBeNull()
+    // What's been heard goes round to the back; the rest keeps its order.
+    expect(upcoming()).toEqual(['Song 4', 'Song 5', 'Song 1', 'Song 2'])
+    expect(await speakerQueue()).toEqual(['3', '4', '5', '1', '2'])
+    expect(driver.playModeOf(KITCHEN)).toBe('REPEAT_ALL')
+    // The song plays on: nothing started, stopped or skipped it.
+    expect(engine.view('guest-one', false).party?.current?.title).toBe('Song 3')
+    const since = driver.calls.slice(before).map((call) => call.method)
+    expect(since).not.toContain('play')
+    expect(since).not.toContain('pause')
+    expect(since).not.toContain('clearQueue')
+    expect(since).not.toContain('seekToTrack')
+
+    engine.toggleVote('guest-one', idOf('Song 1'))
+    await tick()
+    await engine.idle()
+    expect(await speakerQueue()).toEqual(['3', '1', '4', '5', '2'])
+  })
+
+  it('only joins a queue, and only when no party is on', async () => {
+    await expect(engine.adopt(KITCHEN, { hideExplicit: false, shuffle: false })).rejects.toThrow(
+      /already a party/,
+    )
+    engine.end('test')
+    await driver.setTransportUri(KITCHEN, 'x-rincon-mp3radio://radio.example/stream')
+    store.refresh()
+    await expect(engine.adopt(KITCHEN, { hideExplicit: false, shuffle: false })).rejects.toThrow(
+      /playing from the queue/,
+    )
+    expect(engine.active).toBe(false)
+  })
+
   it('survives a restart', async () => {
     engine.toggleVote('guest-one', idOf('Song 4'))
     engine.stop()

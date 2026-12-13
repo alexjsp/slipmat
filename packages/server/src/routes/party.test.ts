@@ -237,6 +237,32 @@ describe('party routes', () => {
     expect(statuses.at(-1)).toBe(429)
   })
 
+  it('lets only the host start a party on what’s already playing', async () => {
+    await startParty()
+    await app.inject({ method: 'POST', url: '/api/party/end', cookies: session })
+
+    const payload = { groupId: KITCHEN, hideExplicit: true }
+    const asGuest = await app.inject({
+      method: 'POST',
+      url: '/api/party/start',
+      headers: GUEST,
+      payload,
+    })
+    expect(asGuest.statusCode).toBe(403)
+
+    const asHost = await app.inject({
+      method: 'POST',
+      url: '/api/party/start',
+      cookies: session,
+      payload,
+    })
+    expect(asHost.statusCode).toBe(200)
+    expect(partyStateSchema.parse(asHost.json()).party).toMatchObject({
+      presetId: null,
+      hideExplicit: true,
+    })
+  })
+
   it('ends when another preset takes over the party’s speakers', async () => {
     await startParty()
     const other = await app.inject({

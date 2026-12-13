@@ -4,6 +4,7 @@ import {
   type PartySearchResponse,
   partyAddInputSchema,
   partyDeviceIdSchema,
+  partyStartInputSchema,
   partyVoteInputSchema,
 } from '@slipmat/shared'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
@@ -146,6 +147,17 @@ export async function registerPartyRoutes(
       requireHost(request)
       const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
       await party.remove(id)
+      return view(request)
+    } catch (err) {
+      return fail(reply, err)
+    }
+  })
+
+  app.post('/api/party/start', async (request, reply) => {
+    try {
+      requireHost(request)
+      const { groupId, ...options } = partyStartInputSchema.parse(request.body)
+      await party.adopt(groupId, options)
       return view(request)
     } catch (err) {
       return fail(reply, err)
