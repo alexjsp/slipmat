@@ -236,9 +236,12 @@ export class PartyEngine {
    * Turn what a group is already playing from its queue into a party, without
    * interrupting it.
    *
-   * The songs before the playing one have been heard already, so they go round
-   * to the back as if played, and the rest keep their order: the party carries
-   * on from where the queue was. Rearranging the queue never stops the song.
+   * Shuffled, every song but the playing one is mixed together: the queue is
+   * often several playlists one after another, and shuffling only what's left
+   * after the playing song would leave the rest in long runs. Not shuffled, the
+   * songs before the playing one have been heard already, so they go round to
+   * the back as if played, and the rest keep their order: the party carries on
+   * from where the queue was. Rearranging the queue never stops the song.
    */
   async adopt(groupId: string, options: { hideExplicit: boolean; shuffle: boolean }) {
     if (this.record) throw new PartyError('There’s already a party on', 409)
@@ -283,6 +286,8 @@ export class PartyEngine {
     await this.enqueue(async () => {
       await this.sync({ arrange: false })
       if (this.record !== record || !record.currentId) return
+      // Already scattered as they were read in.
+      if (record.shuffle) return this.sync({ arrange: true })
       const current = record.physical.indexOf(record.currentId)
       for (const id of record.physical.slice(0, current)) {
         const entry = record.entries.find((candidate) => candidate.id === id)

@@ -306,6 +306,33 @@ describe('PartyEngine', () => {
     expect(await speakerQueue()).toEqual(['3', '1', '4', '5', '2'])
   })
 
+  it('shuffles every song but the playing one when joining a queue shuffled', async () => {
+    engine.end('test')
+    engine.stop()
+    const draws = [0.9, 0.1, 0.5, 0.3, 0.7]
+    engine = new PartyEngine({
+      driver,
+      store,
+      settings: { get: (key) => saved.get(key), set: (key, value) => saved.set(key, value) },
+      blocklist: () => blocklist,
+      logger,
+      debounceMs: 0,
+      maxWaitMs: 0,
+      pollMs: 60_000,
+      random: () => draws.shift() ?? 0.99,
+    })
+    engine.start()
+    await driver.seekToTrack(KITCHEN, 3)
+    store.refresh()
+
+    await engine.adopt(KITCHEN, { hideExplicit: false, shuffle: true })
+
+    expect(engine.view('guest-one', false).party?.current?.title).toBe('Song 3')
+    // Songs 1 and 2 came before the playing one, and are mixed in with the rest.
+    expect(upcoming()).toEqual(['Song 2', 'Song 4', 'Song 5', 'Song 1'])
+    expect(await speakerQueue()).toEqual(['3', '2', '4', '5', '1'])
+  })
+
   it('only joins a queue, and only when no party is on', async () => {
     await expect(engine.adopt(KITCHEN, { hideExplicit: false, shuffle: false })).rejects.toThrow(
       /already a party/,
