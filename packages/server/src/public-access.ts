@@ -20,6 +20,8 @@ export type TailscaleStatus = {
 type ServeConfig = {
   Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }>
   AllowFunnel?: Record<string, boolean>
+  /** Each `tailscale funnel` left running in a terminal (no `--bg`) keeps its own here. */
+  Foreground?: Record<string, ServeConfig>
 }
 
 export type PublicAccessDeps = {
@@ -181,8 +183,14 @@ export class PublicAccessMonitor {
 export function funnelFor(status: TailscaleStatus, guestPort: number): Detected {
   const host = status.dnsName
   if (!host) return { url: null, funnel: false, problem: 'Tailscale isn’t signed in yet.' }
-  const web = status.serveConfig?.Web ?? {}
-  const funnels = Object.entries(status.serveConfig?.AllowFunnel ?? {})
+  const configs = status.serveConfig
+    ? [status.serveConfig, ...Object.values(status.serveConfig.Foreground ?? {})]
+    : []
+  const web = Object.assign({}, ...configs.map((config) => config.Web ?? {})) as NonNullable<
+    ServeConfig['Web']
+  >
+  const funnels = configs
+    .flatMap((config) => Object.entries(config.AllowFunnel ?? {}))
     .filter(([, on]) => on)
     .map(([hostPort]) => hostPort)
   const targetsOf = (hostPort: string) =>

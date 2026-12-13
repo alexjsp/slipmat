@@ -26,6 +26,14 @@ describe('funnelFor', () => {
     )
   })
 
+  it('finds a Funnel left running in a terminal', () => {
+    const inTerminal: TailscaleStatus = {
+      dnsName: HOST,
+      serveConfig: { Foreground: { session: funnel('443', '127.0.0.1:5545').serveConfig! } },
+    }
+    expect(funnelFor(inTerminal, 5545)).toMatchObject({ url: `https://${HOST}`, funnel: true })
+  })
+
   it('won’t use a Funnel that puts the rest of Slipmat on the internet', () => {
     const detected = funnelFor(funnel('443', 'http://127.0.0.1:5544'), 5545)
     expect(detected.funnel).toBe(false)
