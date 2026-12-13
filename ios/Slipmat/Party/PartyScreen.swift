@@ -243,14 +243,28 @@ private struct PartyQueue: View {
   var party: PartyView
 
   private static let currentID = "party-current"
+  private static let contentSpace = "party-content"
   /// How near its natural spot the current song can come to rest and still be pulled the rest
   /// of the way: a little under one played row, so scrolling up to read them still works.
   private static let snapDistance: CGFloat = 56
 
-  /// How far the list is scrolled, and how far it was the last time it put the current song in
-  /// its natural spot. Measured rather than worked out, because the list's own spacing decides it.
-  @State private var offset: CGFloat = 0
-  @State private var naturalOffset: CGFloat?
+  /// Where the current card starts in the list's content, and the scroll view's insets and
+  /// sizes. Read from the layout as it changes, so a new song (which moves the last one up into
+  /// Played, and the current card down a row) moves the spot with it.
+  @State private var cardTop: CGFloat?
+  @State private var scroll: ScrollGeometry?
+  /// True while the list moves itself to the current song. Snapping waits, because the layout
+  /// reports where a new song's card went only after the move has begun.
+  @State private var settling = false
+
+  /// How far the list is scrolled with the current song at the top: its natural spot.
+  private var naturalOffset: CGFloat? {
+    guard let cardTop, let scroll else { return nil }
+    let lowest = -scroll.contentInsets.top
+    let highest = max(
+      lowest, scroll.contentSize.height - scroll.containerSize.height + scroll.contentInsets.bottom)
+    return min(highest, max(lowest, cardTop - scroll.contentInsets.top))
+  }
 
   var body: some View {
     let session = model.party
@@ -264,6 +278,9 @@ private struct PartyQueue: View {
         }
         CurrentCard(party: party, isHost: session.isHost)
           .partyRow(vertical: 10)
+          .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.contentSpace)).minY } action: {
+            cardTop = $0
+          }
           .id(Self.currentID)
         if party.upcoming.isEmpty {
           Text(
@@ -299,17 +316,18 @@ private struct PartyQueue: View {
         // Room to scroll the last song clear of the Add button.
         Color.clear.frame(height: 24).partyRow()
         }
+        .coordinateSpace(.named(Self.contentSpace))
       }
       .scrollEdgeEffectHidden(true, for: .top)
       .animation(.spring(response: 0.45, dampingFraction: 0.82), value: party.upcoming.map(\.id))
       .animation(.spring(response: 0.45, dampingFraction: 0.82), value: party.played.map(\.id))
-      .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, new in
-        offset = new
+      .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, new in
+        scroll = new
       }
       // A drag that would come to rest just short of (or just past) the opening position looks
       // like a near miss, so it's steered there as it lets go and lands in one movement. Further
       // away, the person meant to be where they're going.
-      .scrollTargetBehavior(SnapNear(offset: naturalOffset, distance: Self.snapDistance))
+      .scrollTargetBehavior(SnapNear(offset: settling ? nil : naturalOffset, distance: Self.snapDistance))
       .onAppear { settle(proxy, animated: false) }
       // A new song moves the last one up into Played; keep the current one at the top.
       .onChange(of: party.current?.id) { settle(proxy, animated: true) }
@@ -317,16 +335,19 @@ private struct PartyQueue: View {
     }
   }
 
-  /// Put the current song at the top, then note where that left it once it has settled.
+  /// Put the current song at the top.
   private func settle(_ proxy: ScrollViewProxy, animated: Bool) {
-    if animated {
-      withAnimation(.snappy) { proxy.scrollTo(Self.currentID, anchor: .top) }
-    } else {
-      proxy.scrollTo(Self.currentID, anchor: .top)
-    }
+    settling = true
     Task {
-      try? await Task.sleep(for: .milliseconds(500))
-      naturalOffset = offset
+      // After the layout has made room for the new song.
+      await Task.yield()
+      if animated {
+        withAnimation(.snappy) { proxy.scrollTo(Self.currentID, anchor: .top) }
+      } else {
+        proxy.scrollTo(Self.currentID, anchor: .top)
+      }
+      try? await Task.sleep(for: .milliseconds(600))
+      settling = false
     }
   }
 
