@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLogger } from '../logger.js'
 import { FakeSonosDriver } from '../sonos/fake-driver.js'
 import { SystemStateStore } from '../state/store.js'
-import { PartyEngine } from './engine.js'
+import { catalogueIdOf, PartyEngine } from './engine.js'
 import type { CatalogSong } from './itunes.js'
 
 // Everything here runs against the fake household.
@@ -317,6 +317,56 @@ describe('PartyEngine', () => {
       /playing from the queue/,
     )
     expect(engine.active).toBe(false)
+  })
+
+  it('shows Apple’s artwork for catalogue songs, and the speaker’s for the rest', async () => {
+    engine.stop()
+    const asked: string[][] = []
+    engine = new PartyEngine({
+      driver,
+      store,
+      settings: { get: (key) => saved.get(key), set: (key, value) => saved.set(key, value) },
+      blocklist: () => blocklist,
+      logger,
+      debounceMs: 0,
+      maxWaitMs: 0,
+      pollMs: 60_000,
+      catalog: {
+        songsById: async (ids) => {
+          asked.push(ids)
+          // Apple knows every song but the fourth.
+          return new Map(
+            ids
+              .filter((id) => id !== '4')
+              .map((id) => [
+                id,
+                catalogSong(Number(id), { artUrl: `https://apple.example/${id}.jpg` }),
+              ]),
+          )
+        },
+      },
+    })
+    engine.start()
+    await engine.refresh()
+    await tick()
+
+    const art = engine.view('guest-one', false).party!.upcoming.map((track) => track.artUrl)
+    expect(art[0]).toBe('https://apple.example/2.jpg')
+    // The fake speaker gives Song 4 no art of its own either.
+    expect(art[2]).toBeNull()
+    expect(asked).toEqual([['1', '2', '3', '4', '5']])
+
+    // Looked up once: a later sync doesn't ask again.
+    await engine.refresh()
+    await tick()
+    expect(asked).toHaveLength(1)
+  })
+
+  it('finds the catalogue id behind song and library URIs', () => {
+    expect(catalogueIdOf(song(7))).toBe('7')
+    expect(catalogueIdOf('x-sonosapi-hls-static:song%3a8?sid=204&flags=8232&sn=2')).toBe('8')
+    expect(catalogueIdOf('x-sonos-http:librarytrack%3aa.1643046866.mp4?sid=204')).toBe('1643046866')
+    expect(catalogueIdOf('x-sonos-http:librarytrack%3ai.3VONltl1AGe.mp4?sid=204')).toBeNull()
   })
 
   it('survives a restart', async () => {

@@ -19,6 +19,12 @@ export type PartyEntry = {
   artUrl: string | null
   durationSeconds: number | null
   /**
+   * Apple's artwork for the song, looked up by catalogue id: quicker than the
+   * speaker's, and there when the speaker has none. Null when looked up and
+   * not found; absent until looked up.
+   */
+  appleArtUrl?: string | null
+  /**
    * Place among the unvoted tracks. A track that has played is given the next
    * free number, so it rejoins behind everything else in the order songs played.
    */

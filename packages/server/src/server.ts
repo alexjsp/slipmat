@@ -122,8 +122,10 @@ export async function buildServer({
   // captured it at boot would keep firing on the old one until a restart.
   const timeZone = () => settings.timeZone(config.timeZone)
   // One party at a time, started by playing a preset with party mode on.
+  const partyCatalog = catalog ?? new ITunesCatalog({ country: config.storefront })
   const party = new PartyEngine({
     driver,
+    catalog: partyCatalog,
     store,
     settings,
     blocklist: () => settings.blocklist(),
@@ -149,7 +151,7 @@ export async function buildServer({
   })
   await registerPartyRoutes(app, {
     party,
-    catalog: catalog ?? new ITunesCatalog({ country: config.storefront }),
+    catalog: partyCatalog,
     isHost: auth.isSignedIn,
     logger,
   })

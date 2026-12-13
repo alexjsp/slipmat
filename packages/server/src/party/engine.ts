@@ -34,7 +34,7 @@ const PLAYED_BASE = 1e12
 
 type PlayedTrack = Pick<
   PartyEntry,
-  'id' | 'title' | 'artist' | 'album' | 'artUrl' | 'durationSeconds' | 'addedBy'
+  'id' | 'title' | 'artist' | 'album' | 'artUrl' | 'appleArtUrl' | 'durationSeconds' | 'addedBy'
 >
 
 /** Everything a party needs to survive a restart. */
@@ -78,6 +78,8 @@ export type PartyEngineDeps = {
   window?: number
   /** How often to look for queue edits made elsewhere. */
   pollMs?: number
+  /** Apple's catalogue, for artwork the speaker is slow to give or doesn't have. */
+  catalog?: { songsById(ids: string[]): Promise<Map<string, CatalogSong>> }
   now?: () => number
   random?: () => number
 }
@@ -105,6 +107,7 @@ export class PartyEngine {
   private readonly logger: Logger
   /** Speaker work, one piece at a time. */
   private queue: Promise<unknown> = Promise.resolve()
+  private lookingUpArtwork = false
   private arrangeTimer: NodeJS.Timeout | undefined
   private arrangeDeadline: number | null = null
   private pollTimer: NodeJS.Timeout | undefined
@@ -595,14 +598,48 @@ export class PartyEngine {
     }
     this.rememberSerial(record)
     this.changed()
+    void this.lookUpArtwork(record)
+  }
+
+  /** Fetch Apple's artwork for songs that haven't been looked up, a batch at a time. */
+  private async lookUpArtwork(record: PartyRecord) {
+    const catalog = this.deps.catalog
+    if (!catalog || this.lookingUpArtwork) return
+    const pending = record.entries.filter(
+      (entry) => entry.appleArtUrl === undefined && catalogueIdOf(entry.uri),
+    )
+    if (pending.length === 0) return
+    this.lookingUpArtwork = true
+    try {
+      const songs = await catalog.songsById(pending.map((entry) => catalogueIdOf(entry.uri)!))
+      if (this.record !== record) return
+      for (const entry of pending) {
+        entry.appleArtUrl = songs.get(catalogueIdOf(entry.uri)!)?.artUrl ?? null
+      }
+      this.changed()
+    } catch (err) {
+      // The speaker's art still shows; try again at the next sync.
+      this.logger.debug({ err }, 'party artwork lookup failed')
+    } finally {
+      this.lookingUpArtwork = false
+    }
   }
 
   /** The current track changed: the old one joins the played list and goes to the back. */
   private moveOn(record: PartyRecord, currentId: string | null) {
     const previous = record.entries.find((entry) => entry.id === record.currentId)
     if (previous) {
-      const { id, title, artist, album, artUrl, durationSeconds, addedBy } = previous
-      record.played.push({ id, title, artist, album, artUrl, durationSeconds, addedBy })
+      const { id, title, artist, album, artUrl, appleArtUrl, durationSeconds, addedBy } = previous
+      record.played.push({
+        id,
+        title,
+        artist,
+        album,
+        artUrl,
+        appleArtUrl,
+        durationSeconds,
+        addedBy,
+      })
       record.played = record.played.slice(-PARTY_PLAYED_LIMIT)
       previous.baseOrder = record.nextPlayed++
     }
@@ -634,6 +671,7 @@ export class PartyEngine {
   }
 
   private artUrl(entry: PlayedTrack): string | null {
+    if (entry.appleArtUrl) return entry.appleArtUrl
     if (!entry.artUrl) return null
     if (entry.addedBy) return entry.artUrl
     // The speaker's own art: through the server's proxy, as everywhere else.
@@ -654,6 +692,15 @@ export class PartyEngine {
   private persist() {
     this.deps.settings.set(STATE_KEY, JSON.stringify(this.record))
   }
+}
+
+/**
+ * The Apple Music catalogue id behind a queued song, when there is one: a
+ * catalogue song, or a library song that's in the catalogue (`librarytrack:a.…`).
+ */
+export function catalogueIdOf(uri: string): string | null {
+  const identity = trackIdentity(uri)
+  return identity?.match(/^(?:song:|librarytrack:a\.)(\d+)$/)?.[1] ?? null
 }
 
 /**

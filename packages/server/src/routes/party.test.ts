@@ -38,7 +38,10 @@ describe('party routes', () => {
   const fakeApple = async (url: string) => {
     appleCalls.push(url)
     const results = url.includes('lookup')
-      ? [itunesResult(Number(new URL(url).searchParams.get('id')))]
+      ? new URL(url).searchParams
+          .get('id')!
+          .split(',')
+          .map((id) => itunesResult(Number(id)))
       : [itunesResult(10), itunesResult(11, { trackExplicitness: 'explicit' }), itunesResult(2)]
     return new Response(JSON.stringify({ results }), { status: 200 })
   }

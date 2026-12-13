@@ -33,11 +33,15 @@ type ITunesResult = {
 const CACHE_TTL_MS = 10 * 60_000
 const CACHE_LIMIT = 300
 
+/** Apple's lookup takes many ids at once; this many keeps the URL a sensible length. */
+const LOOKUP_BATCH = 50
+
 export type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>
 
 export class ITunesCatalog {
   private readonly cache = new Map<string, { at: number; songs: CatalogSong[] }>()
   private readonly songs = new Map<string, CatalogSong>()
+  private readonly unknown = new Set<string>()
 
   constructor(
     private readonly options: { country: string; fetch?: FetchLike; now?: () => number } = {
@@ -80,6 +84,29 @@ export class ITunesCatalog {
     url.searchParams.set('country', this.options.country)
     const [song] = await this.request(url)
     return song ?? null
+  }
+
+  /**
+   * Several songs by catalogue id, asked for in as few requests as possible.
+   * Ids Apple doesn't know are remembered, so they aren't asked about again.
+   */
+  async songsById(ids: string[]): Promise<Map<string, CatalogSong>> {
+    const wanted = [...new Set(ids)].filter((id) => !this.unknown.has(id))
+    const missing = wanted.filter((id) => !this.songs.has(id))
+    for (let start = 0; start < missing.length; start += LOOKUP_BATCH) {
+      const batch = missing.slice(start, start + LOOKUP_BATCH)
+      const url = new URL('https://itunes.apple.com/lookup')
+      url.searchParams.set('id', batch.join(','))
+      url.searchParams.set('country', this.options.country)
+      const found = new Set((await this.request(url)).map((song) => song.appleMusicId))
+      for (const id of batch) if (!found.has(id)) this.unknown.add(id)
+    }
+    const result = new Map<string, CatalogSong>()
+    for (const id of wanted) {
+      const song = this.songs.get(id)
+      if (song) result.set(id, song)
+    }
+    return result
   }
 
   private async request(url: URL): Promise<CatalogSong[]> {
