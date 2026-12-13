@@ -144,6 +144,8 @@ const DDL = [
     last_seen_at TEXT
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS devices_token_hash ON devices (token_hash)`,
+  `ALTER TABLE presets ADD COLUMN party_mode INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE presets ADD COLUMN party_hide_explicit INTEGER NOT NULL DEFAULT 0`,
 ]
 
 export function openDatabase(options: { dataDir: string } | { inMemory: true }) {

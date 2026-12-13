@@ -1,0 +1,164 @@
+import {
+  PARTY_DEVICE_HEADER,
+  type PartyEvent,
+  type PartySearchResponse,
+  partyAddInputSchema,
+  partyDeviceIdSchema,
+  partyVoteInputSchema,
+} from '@slipmat/shared'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import { z } from 'zod'
+import type { Logger } from '../logger.js'
+import { type PartyEngine, PartyError } from '../party/engine.js'
+import { type ITunesCatalog, RateLimiter } from '../party/itunes.js'
+
+export type PartyRoutesDeps = {
+  party: PartyEngine
+  catalog: ITunesCatalog
+  /** Signed in, a paired device, or no password set: the host. */
+  isHost: (request: FastifyRequest) => boolean
+  logger: Logger
+}
+
+/**
+ * The party, as anyone on the network sees it. Every route here is public;
+ * the ones only the host may use check for themselves.
+ */
+export async function registerPartyRoutes(
+  app: FastifyInstance,
+  { party, catalog, isHost, logger }: PartyRoutesDeps,
+) {
+  // Per guest, and per address so a guest can't dodge it by making up new ids.
+  const votes = new RateLimiter(30, 60_000)
+  const searches = new RateLimiter(10, 60_000)
+  const adds = new RateLimiter(10, 60_000)
+
+  const deviceFrom = (request: FastifyRequest): string | null => {
+    const query = request.query as { device?: unknown } | undefined
+    const raw = request.headers[PARTY_DEVICE_HEADER] ?? query?.device
+    const parsed = partyDeviceIdSchema.safeParse(Array.isArray(raw) ? raw[0] : raw)
+    return parsed.success ? parsed.data : null
+  }
+
+  const requireDevice = (request: FastifyRequest): string => {
+    const device = deviceFrom(request)
+    if (!device) throw new PartyError(`Send a ${PARTY_DEVICE_HEADER} header`, 400)
+    return device
+  }
+
+  const limit = (limiter: RateLimiter, request: FastifyRequest, device: string | null) => {
+    const ok = limiter.take(`device:${device ?? '-'}`) && limiter.take(`ip:${request.ip}`)
+    if (!ok) throw new PartyError('Slow down a little and try again in a moment', 429)
+  }
+
+  const requireHost = (request: FastifyRequest) => {
+    if (!isHost(request)) throw new PartyError('Only the host can do that', 403)
+  }
+
+  const view = (request: FastifyRequest) => party.view(deviceFrom(request), isHost(request))
+
+  const fail = (reply: FastifyReply, err: unknown) => {
+    if (err instanceof PartyError) {
+      return reply.status(err.status).send({ error: 'party', message: err.message })
+    }
+    if (err instanceof z.ZodError) {
+      return reply.status(400).send({ error: 'invalid', message: 'That request didn’t make sense' })
+    }
+    throw err
+  }
+
+  app.get('/api/party', async (request) => view(request))
+
+  app.get('/api/party/events', { websocket: true }, (socket, request) => {
+    const device = deviceFrom(request)
+    const host = isHost(request)
+    const send = () => {
+      if (socket.readyState !== socket.OPEN) return
+      const event: PartyEvent = { type: 'party', state: party.view(device, host) }
+      socket.send(JSON.stringify(event))
+    }
+    send()
+    party.on('change', send)
+    const detach = () => party.off('change', send)
+    socket.on('close', detach)
+    socket.on('error', detach)
+  })
+
+  app.get('/api/party/search', async (request, reply) => {
+    try {
+      const { q } = z.object({ q: z.string().trim().min(1).max(100) }).parse(request.query)
+      const device = deviceFrom(request)
+      if (!party.active) throw new PartyError('There’s no party on', 404)
+      limit(searches, request, device)
+      let songs: Awaited<ReturnType<ITunesCatalog['search']>>
+      try {
+        songs = await catalog.search(q)
+      } catch (err) {
+        logger.warn({ err }, 'party search failed')
+        throw new PartyError('Apple Music search isn’t answering right now', 502)
+      }
+      const response: PartySearchResponse = {
+        results: songs
+          .filter((song) => !(party.hideExplicit && song.explicit))
+          .map((song) => ({
+            ...song,
+            blocked: party.blocked(song),
+            queuedTrackId: party.queuedTrackId(song.appleMusicId),
+          })),
+      }
+      return response
+    } catch (err) {
+      return fail(reply, err)
+    }
+  })
+
+  app.post('/api/party/votes', async (request, reply) => {
+    try {
+      const device = requireDevice(request)
+      const { trackId } = partyVoteInputSchema.parse(request.body)
+      limit(votes, request, device)
+      party.toggleVote(device, trackId)
+      return view(request)
+    } catch (err) {
+      return fail(reply, err)
+    }
+  })
+
+  app.post('/api/party/tracks', async (request, reply) => {
+    try {
+      const device = requireDevice(request)
+      const { appleMusicId } = partyAddInputSchema.parse(request.body)
+      if (!party.active) throw new PartyError('There’s no party on', 404)
+      limit(adds, request, device)
+      // Looked up rather than taken from the guest, so nobody can queue a song
+      // under someone else's title.
+      const song = await catalog.song(appleMusicId).catch(() => null)
+      if (!song) throw new PartyError('Apple Music doesn’t know that song', 404)
+      await party.add(device, song)
+      return view(request)
+    } catch (err) {
+      return fail(reply, err)
+    }
+  })
+
+  app.delete('/api/party/tracks/:id', async (request, reply) => {
+    try {
+      requireHost(request)
+      const { id } = z.object({ id: z.string().min(1) }).parse(request.params)
+      await party.remove(id)
+      return view(request)
+    } catch (err) {
+      return fail(reply, err)
+    }
+  })
+
+  app.post('/api/party/end', async (request, reply) => {
+    try {
+      requireHost(request)
+      party.end('the host ended it')
+      return view(request)
+    } catch (err) {
+      return fail(reply, err)
+    }
+  })
+}

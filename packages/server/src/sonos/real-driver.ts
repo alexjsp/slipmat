@@ -67,6 +67,7 @@ type DeviceState = {
   currentTrack: DriverTrack | null
   positionSeconds: number | null
   positionUpdatedAt: number | null
+  queueTrackNumber: number | null
   unreachable: boolean
 }
 
@@ -80,6 +81,7 @@ function emptyDeviceState(): DeviceState {
     currentTrack: null,
     positionSeconds: null,
     positionUpdatedAt: null,
+    queueTrackNumber: null,
     unreachable: false,
   }
 }
@@ -296,6 +298,7 @@ export class RealSonosDriver implements SonosDriver {
           currentTrack: this.toDriverTrack(uuid, position.TrackMetaData, position.TrackURI),
           positionSeconds: parseDuration(position.RelTime) ?? 0,
           positionUpdatedAt: Date.now(),
+          queueTrackNumber: position.Track > 0 ? position.Track : null,
         })
       }
     } catch (err) {
@@ -309,6 +312,9 @@ export class RealSonosDriver implements SonosDriver {
 
     if (data.AVTransportURI !== undefined) patch.transportUri = data.AVTransportURI || null
     if (data.CurrentTrackURI !== undefined) patch.currentTrackUri = data.CurrentTrackURI || null
+    if (data.CurrentTrack !== undefined) {
+      patch.queueTrackNumber = data.CurrentTrack > 0 ? data.CurrentTrack : null
+    }
     if (data.TransportState !== undefined) {
       const state = data.TransportState
       if (state === 'PLAYING' || state === 'PAUSED_PLAYBACK' || state === 'STOPPED') {
@@ -521,6 +527,7 @@ export class RealSonosDriver implements SonosDriver {
         this.patch(uuid, {
           positionSeconds: parseDuration(info.RelTime) ?? 0,
           positionUpdatedAt: Date.now(),
+          queueTrackNumber: info.Track > 0 ? info.Track : null,
           unreachable: false,
         })
       } catch (err) {
@@ -607,6 +614,7 @@ export class RealSonosDriver implements SonosDriver {
         currentTrackUri: coordinatorState.currentTrackUri,
         currentTrack: coordinatorState.currentTrack,
         positionSeconds: position,
+        queueTrackNumber: coordinatorState.queueTrackNumber,
         volume: coordinatorState.volume,
         muted: coordinatorState.muted,
       })
@@ -962,6 +970,16 @@ export class RealSonosDriver implements SonosDriver {
           : `Sonos error on AddURIToQueue HTTP ${response.status}`,
       )
     }
+  }
+
+  async moveQueueTrack(zoneId: string, from: number, insertBefore: number): Promise<void> {
+    await this.coordinatorFor(zoneId).AVTransportService.ReorderTracksInQueue({
+      InstanceID: 0,
+      StartingIndex: from,
+      NumberOfTracks: 1,
+      InsertBefore: insertBefore,
+      UpdateID: 0,
+    })
   }
 
   async setTransportToQueue(zoneId: string): Promise<void> {

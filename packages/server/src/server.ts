@@ -14,8 +14,11 @@ import type { HomeKitBridge } from './homekit/bridge.js'
 import type { Logger } from './logger.js'
 import type { MqttPublisher } from './mqtt/bridge.js'
 import type { MqttConnect } from './mqtt/client.js'
+import { PartyEngine } from './party/engine.js'
+import { ITunesCatalog } from './party/itunes.js'
 import { ActivationEngine } from './presets/activate.js'
 import { PresetRepository } from './presets/repository.js'
+import { registerPartyRoutes } from './routes/party.js'
 import { registerPlaybackRoutes } from './routes/playback.js'
 import { registerPresetRoutes } from './routes/presets.js'
 import { registerSourceRoutes } from './routes/sources.js'
@@ -41,6 +44,8 @@ export type BuildServerOptions = {
   driver?: SonosDriver
   /** Injected by tests so MQTT goes to an in-memory broker. */
   mqttConnect?: MqttConnect
+  /** Injected by tests so party search never reaches Apple. */
+  catalog?: ITunesCatalog
 }
 
 export type App = FastifyInstance
@@ -50,6 +55,7 @@ export async function buildServer({
   logger,
   driver: injected,
   mqttConnect,
+  catalog,
 }: BuildServerOptions): Promise<App> {
   // Widened to FastifyBaseLogger deliberately: passing pino's concrete Logger
   // specialises Fastify's logger generic, which then makes every route module
@@ -85,7 +91,7 @@ export async function buildServer({
 
   // Registered before any route so the Host check and session guard see
   // everything, including the WebSocket upgrade.
-  await registerAuth(app, { config, logger, settings, devices: new DeviceStore(db) })
+  const auth = await registerAuth(app, { config, logger, settings, devices: new DeviceStore(db) })
 
   app.get('/api/health', async () => ({
     status: 'ok',
@@ -109,6 +115,17 @@ export async function buildServer({
   // A function, not a value: the zone is a stored setting, and a scheduler that
   // captured it at boot would keep firing on the old one until a restart.
   const timeZone = () => settings.timeZone(config.timeZone)
+  // One party at a time, started by playing a preset with party mode on.
+  const party = new PartyEngine({
+    driver,
+    store,
+    settings,
+    blocklist: () => settings.blocklist(),
+    logger,
+  })
+  party.start()
+  app.addHook('onClose', async () => party.stop())
+
   const engine = new ActivationEngine({
     db,
     driver,
@@ -118,6 +135,17 @@ export async function buildServer({
     repo,
     timeZone,
     settings,
+    listener: {
+      replacing: (_presetId, zoneIds) => party.replacing(zoneIds),
+      queueStarted: (preset, coordinatorZoneId) => party.begin(preset, coordinatorZoneId),
+      queueFilled: (presetId) => party.queueFilled(presetId),
+    },
+  })
+  await registerPartyRoutes(app, {
+    party,
+    catalog: catalog ?? new ITunesCatalog({ country: config.storefront }),
+    isHost: auth.isSignedIn,
+    logger,
   })
 
   // Reality can drift while we're not looking (someone pauses in the Sonos app,

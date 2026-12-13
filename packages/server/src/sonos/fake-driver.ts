@@ -43,6 +43,8 @@ type FakeGroup = {
   currentTrack: DriverTrack | null
   positionSeconds: number | null
   queue: DriverBrowseItem[]
+  /** 1-based; null when not playing from the queue. */
+  queueTrackNumber: number | null
 }
 
 export type FakeSonosDriverOptions = {
@@ -117,6 +119,7 @@ export class FakeSonosDriver implements SonosDriver {
         currentTrack: null,
         positionSeconds: null,
         queue: [],
+        queueTrackNumber: null,
       })
     }
   }
@@ -185,6 +188,7 @@ export class FakeSonosDriver implements SonosDriver {
         currentTrackUri: group.currentTrackUri,
         currentTrack: group.currentTrack,
         positionSeconds: group.positionSeconds,
+        queueTrackNumber: group.queueTrackNumber,
         volume,
         muted: members.every((z) => z.muted),
       }
@@ -213,27 +217,37 @@ export class FakeSonosDriver implements SonosDriver {
 
   async next(zoneId: string): Promise<void> {
     this.record('next', zoneId)
-    const group = this.groupFor(zoneId)
-    const index = group.queue.findIndex((item) => item.uri === group.currentTrackUri)
-    const nextItem = group.queue[index + 1]
-    if (nextItem?.uri) {
-      group.currentTrackUri = nextItem.uri
-      group.currentTrack = trackFromQueueItem(nextItem)
-      group.positionSeconds = 0
-    }
+    this.advance(this.groupFor(zoneId), 1)
     this.changed()
   }
 
   async previous(zoneId: string): Promise<void> {
     this.record('previous', zoneId)
-    const group = this.groupFor(zoneId)
-    const index = group.queue.findIndex((item) => item.uri === group.currentTrackUri)
-    const prevItem = index > 0 ? group.queue[index - 1] : undefined
-    if (prevItem?.uri) {
-      group.currentTrackUri = prevItem.uri
-      group.positionSeconds = 0
-    }
+    this.advance(this.groupFor(zoneId), -1)
     this.changed()
+  }
+
+  /** Step through the queue, wrapping round when it repeats, as Next and Previous do. */
+  private advance(group: FakeGroup, step: 1 | -1) {
+    const current =
+      group.queueTrackNumber ??
+      group.queue.findIndex((item) => item.uri === group.currentTrackUri) + 1
+    let target = current + step
+    const repeats = ['REPEAT_ALL', 'SHUFFLE'].includes(
+      this.playModes.get(group.coordinatorZoneId) ?? '',
+    )
+    if (target > group.queue.length && repeats) target = 1
+    if (target < 1 && repeats) target = group.queue.length
+    this.playQueueItem(group, target)
+  }
+
+  private playQueueItem(group: FakeGroup, position: number) {
+    const item = group.queue[position - 1]
+    if (!item?.uri) return
+    group.queueTrackNumber = position
+    group.currentTrackUri = item.uri
+    group.currentTrack = trackFromQueueItem(item)
+    group.positionSeconds = 0
   }
 
   async seek(zoneId: string, positionSeconds: number): Promise<void> {
@@ -301,6 +315,7 @@ export class FakeSonosDriver implements SonosDriver {
         currentTrack: null,
         positionSeconds: null,
         queue: [],
+        queueTrackNumber: null,
       })
     }
     this.changed()
@@ -353,25 +368,40 @@ export class FakeSonosDriver implements SonosDriver {
 
   async clearQueue(zoneId: string): Promise<void> {
     this.record('clearQueue', zoneId)
-    this.groupFor(zoneId).queue = []
+    const group = this.groupFor(zoneId)
+    group.queue = []
+    group.queueTrackNumber = null
     this.changed()
   }
 
   async seekToTrack(zoneId: string, position: number): Promise<void> {
     this.record('seekToTrack', zoneId, position)
-    const group = this.groupFor(zoneId)
-    const item = group.queue[position - 1]
-    if (item?.uri) {
-      group.currentTrackUri = item.uri
-      group.currentTrack = trackFromQueueItem(item)
-      group.positionSeconds = 0
-    }
+    this.playQueueItem(this.groupFor(zoneId), position)
     this.changed()
   }
 
   async removeTrackFromQueue(zoneId: string, position: number): Promise<void> {
     this.record('removeTrackFromQueue', zoneId, position)
-    this.groupFor(zoneId).queue.splice(position - 1, 1)
+    const group = this.groupFor(zoneId)
+    group.queue.splice(position - 1, 1)
+    if (group.queueTrackNumber !== null && position < group.queueTrackNumber) {
+      group.queueTrackNumber -= 1
+    }
+    this.changed()
+  }
+
+  async moveQueueTrack(zoneId: string, from: number, insertBefore: number): Promise<void> {
+    this.record('moveQueueTrack', zoneId, from, insertBefore)
+    const group = this.groupFor(zoneId)
+    if (from < 1 || from > group.queue.length) throw new Error(`no track at ${from}`)
+    if (insertBefore < 1 || insertBefore > group.queue.length + 1) {
+      throw new Error(`can't insert before ${insertBefore}`)
+    }
+    const playing =
+      group.queueTrackNumber === null ? undefined : group.queue[group.queueTrackNumber - 1]
+    const [item] = group.queue.splice(from - 1, 1)
+    group.queue.splice(insertBefore > from ? insertBefore - 2 : insertBefore - 1, 0, item!)
+    if (playing) group.queueTrackNumber = group.queue.indexOf(playing) + 1
     this.changed()
   }
 
@@ -418,8 +448,9 @@ export class FakeSonosDriver implements SonosDriver {
     const group = this.groupFor(zoneId)
     group.transportUri = `x-rincon-queue:${group.coordinatorZoneId}#0`
     group.currentTrackUri = group.queue[0]?.uri ?? null
-    group.currentTrack = null
+    group.currentTrack = group.queue[0] ? trackFromQueueItem(group.queue[0]) : null
     group.positionSeconds = 0
+    group.queueTrackNumber = group.queue.length > 0 ? 1 : null
     this.changed()
   }
 
@@ -429,6 +460,7 @@ export class FakeSonosDriver implements SonosDriver {
     group.transportUri = uri
     group.currentTrackUri = uri
     group.positionSeconds = null
+    group.queueTrackNumber = null
     this.changed()
   }
 
@@ -491,6 +523,25 @@ export class FakeSonosDriver implements SonosDriver {
     group.currentTrack = options.track
     group.positionSeconds = options.positionSeconds ?? 0
     group.transportState = 'PLAYING'
+    this.changed()
+  }
+
+  /** The current track finishing by itself: playback moves on as it would at the end of a song. */
+  finishTrack(zoneId: string) {
+    this.advance(this.groupFor(zoneId), 1)
+    this.changed()
+  }
+
+  /** The current track's length, which a real speaker reports with the track. */
+  setTrackDuration(zoneId: string, durationSeconds: number) {
+    const group = this.groupFor(zoneId)
+    if (group.currentTrack) group.currentTrack = { ...group.currentTrack, durationSeconds }
+    this.changed()
+  }
+
+  /** Where in the current track playback is, as a position poll would report it. */
+  setPosition(zoneId: string, positionSeconds: number) {
+    this.groupFor(zoneId).positionSeconds = positionSeconds
     this.changed()
   }
 

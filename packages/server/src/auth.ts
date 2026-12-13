@@ -34,6 +34,11 @@ function isPublicRoute(route: string | undefined): boolean {
     // How a device gets its token; it checks the password itself when one is set.
     route === '/api/devices/pair' ||
     route === '/api/health' ||
+    // Party guests aren't signed in. The routes check for the host themselves
+    // where it matters; artwork is the speaker's album art.
+    route === '/api/party' ||
+    route.startsWith('/api/party/') ||
+    route === '/api/art' ||
     // Everything not under /api is the SPA shell, which needs to load in order
     // to render the login form at all.
     !route.startsWith('/api/')
@@ -286,6 +291,19 @@ export async function registerAuth(
     return reply.status(204).send()
   })
 
+  /**
+   * Would this request get past the guard on a private route? What makes
+   * someone the host of a party: signed in, a paired device, or no password
+   * set at all.
+   */
+  const isSignedIn = (request: FastifyRequest): boolean => {
+    const bearer = bearerTokenFrom(request)
+    if (bearer !== undefined) return devices.authenticate(bearer) !== undefined
+    if (!enabled) return true
+    const sessionId = sessionIdFrom(request)
+    return !!sessionId && isLiveSession(sessionId)
+  }
+
   if (enabled) {
     logger.info('authentication enabled')
   } else {
@@ -293,6 +311,8 @@ export async function registerAuth(
       'No SLIPMAT_PASSWORD set — the UI is open to anyone on the network. This is the default; set a password to require a login.',
     )
   }
+
+  return { isSignedIn, passwordRequired: enabled }
 }
 
 export const __testing = { isAllowedHost, isPublicRoute }

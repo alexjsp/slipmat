@@ -71,6 +71,17 @@ const envSchema = z.object({
     .default(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
 
   /**
+   * The Apple Music storefront (two-letter country code) party guests search.
+   * Songs from another country's catalogue may not play on this household's
+   * account, so set it to where the account is.
+   */
+  SLIPMAT_STOREFRONT: z
+    .string()
+    .regex(/^[a-zA-Z]{2}$/, 'Expected a two-letter country code like gb or us')
+    .transform((value) => value.toLowerCase())
+    .default('us'),
+
+  /**
    * Advertise `_slipmat._tcp` over mDNS so the iOS app can find the server. On
    * unless set to 0 or false.
    */
@@ -124,6 +135,8 @@ export type Config = {
   allowQueueExpansion: boolean
   utilityZoneId: string | undefined
   timeZone: string
+  /** Apple Music storefront for party search. */
+  storefront: string
   bonjour: boolean
   homekit: { enabled: boolean; pin: string | undefined; name: string }
   /** Undefined unless SLIPMAT_MQTT_URL is set. */
@@ -161,6 +174,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowQueueExpansion: parsed.SLIPMAT_ALLOW_QUEUE_EXPANSION,
     utilityZoneId: parsed.SLIPMAT_UTILITY_ZONE,
     timeZone: parsed.SLIPMAT_TZ,
+    storefront: parsed.SLIPMAT_STOREFRONT,
     bonjour: parsed.SLIPMAT_BONJOUR,
     homekit: {
       enabled: parsed.SLIPMAT_HOMEKIT,
