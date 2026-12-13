@@ -545,6 +545,15 @@ export class FakeSonosDriver implements SonosDriver {
     this.changed()
   }
 
+  /**
+   * Report a queue position without moving playback, as a real speaker does
+   * for a moment after the queue is rearranged around the playing track.
+   */
+  reportQueueTrackNumber(zoneId: string, position: number) {
+    this.groupFor(zoneId).queueTrackNumber = position
+    this.changed()
+  }
+
   /** Inspect a queue synchronously — convenience for assertions. */
   queueOf(zoneId: string): string[] {
     return this.groupFor(zoneId)

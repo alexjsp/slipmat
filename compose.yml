@@ -36,6 +36,9 @@ services:
       # when the address they should use isn't the one we'd guess.
       SLIPMAT_CALLBACK_HOST: ${SLIPMAT_CALLBACK_HOST:-}
       SLIPMAT_TZ: ${SLIPMAT_TZ:-}
+      # Apple Music country party guests search (gb, us, …). Songs from another
+      # country's catalogue may not play on your account.
+      SLIPMAT_STOREFRONT: ${SLIPMAT_STOREFRONT:-us}
       # Expansion temporarily replaces an idle speaker's queue, so it stays off
       # unless asked for.
       SLIPMAT_ALLOW_QUEUE_EXPANSION: ${SLIPMAT_ALLOW_QUEUE_EXPANSION:-0}

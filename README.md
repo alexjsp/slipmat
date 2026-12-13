@@ -44,6 +44,25 @@ or Home Assistant switch that also shows whether it's playing.
 - **Wind down**: start in every room, then carry on in just a few.
 - Optional crossfade, repeat, and pausing the rest of the house.
 
+## Party mode
+
+Turn on **Party Mode** for a preset and, while it plays, anyone on your Wi-Fi can open `/party` on
+their phone (or the iOS app) and vote on what plays next. No login or app needed.
+
+- **Vote by tapping**: songs with the most votes play first; ties go to whichever got there first.
+  Tap again to take a vote back.
+- **Add songs**: guests search Apple Music and add a song with their vote. A song that's already
+  coming up just gets the vote. The blocklist applies, and explicit songs can be hidden per preset.
+- **The speaker follows along**: Slipmat reorders the real Sonos queue a couple of seconds after the
+  voting settles, and fixes the next song in the last few seconds of the current one. Played songs
+  go to the back, and the party loops until you end it.
+- **Only the host controls it**: playback, removing songs and ending the party need you signed in
+  (or a paired iOS app). Without `SLIPMAT_PASSWORD` set, every guest gets those controls too.
+- **Invite**: a QR code and link from the party view, and a full-screen `/party/tv` page to leave on
+  a TV or tablet.
+
+Set `SLIPMAT_STOREFRONT` to your Apple Music country so guests search the right catalogue.
+
 ## Sources and integrations
 
 <img src="docs/images/sources.png" alt="Pasting a streaming link as a source, and the settings page">
@@ -121,6 +140,7 @@ See [`.env.example`](.env.example) for the full list. The ones that matter:
 | `SLIPMAT_SESSION_SECRET` | generated | Signs login sessions. Generated and stored on first run if unset. |
 | `SLIPMAT_PORT` | `5544` | |
 | `SLIPMAT_SEED_IP` | — | Discovery fallback. |
+| `SLIPMAT_STOREFRONT` | `us` | Apple Music country (`gb`, `us`, …) that party guests search. |
 | `SLIPMAT_BONJOUR` | `1` | Advertises `_slipmat._tcp` over mDNS so the iOS app finds the server. `0` turns it off. |
 | `SLIPMAT_HOMEKIT` | `0` | Set to `1` to enable the embedded HomeKit bridge. |
 | `SLIPMAT_HOMEKIT_PIN` | generated | Pairing code. Generated on first run if unset, and shown in Settings. |

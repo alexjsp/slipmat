@@ -519,8 +519,9 @@ export class PartyEngine {
       record.votes = record.votes.filter((vote) => !gone.has(vote.trackId))
     }
 
-    const number = this.group()?.queueTrackNumber ?? null
-    const currentId = number === null ? null : (record.physical[number - 1] ?? null)
+    const playing = this.group()
+    const number = playing?.queueTrackNumber ?? null
+    const currentId = currentEntry(record, number, playing?.currentTrackUri ?? null)
     if (currentId !== record.currentId) this.moveOn(record, currentId)
     record.currentNumber = number
 
@@ -603,6 +604,38 @@ export class PartyEngine {
   private persist() {
     this.deps.settings.set(STATE_KEY, JSON.stringify(this.record))
   }
+}
+
+/**
+ * Which entry is playing.
+ *
+ * The queue position says, unless it's stale: moving a played song from in
+ * front of the current one to behind it shifts the current one down a place,
+ * and the speaker reports its new position only a moment later. Read in that
+ * gap, the position names the neighbouring song, and the party would think the
+ * song had changed. So the playing song's identity has the final say, and the
+ * position only picks between copies of it.
+ */
+function currentEntry(
+  record: PartyRecord,
+  number: number | null,
+  uri: string | null,
+): string | null {
+  if (number === null) return null
+  const atNumber = record.physical[number - 1] ?? null
+  const playing = trackIdentity(uri)
+  if (!playing) return atNumber
+  const identityOf = (id: string) =>
+    trackIdentity(record.entries.find((entry) => entry.id === id)?.uri)
+  if (atNumber && identityOf(atNumber) === playing) return atNumber
+  const copies = record.physical
+    .map((id, index) => ({ id, index }))
+    .filter(({ id }) => identityOf(id) === playing)
+  if (copies.length === 0) return atNumber
+  const known = copies.find(({ id }) => id === record.currentId)
+  if (known) return known.id
+  copies.sort((a, b) => Math.abs(a.index - (number - 1)) - Math.abs(b.index - (number - 1)))
+  return copies[0]!.id
 }
 
 /** `sn` from an Apple Music URI (`…?sid=204&flags=8232&sn=2`). */

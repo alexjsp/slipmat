@@ -165,6 +165,29 @@ describe('PartyEngine', () => {
     expect(upcoming()).toEqual(['Song 2', 'Song 4', 'Song 5', 'Song 1'])
   })
 
+  it('keeps track of the playing song while the speaker reports a stale position', async () => {
+    // Play on to Song 3. Played songs go round to the back as each one ends,
+    // which moves them from in front of the playing song to behind it.
+    for (let i = 0; i < 2; i++) {
+      driver.finishTrack(KITCHEN)
+      store.refresh()
+      await tick()
+      await engine.idle()
+    }
+    engine.toggleVote('guest-one', idOf('Song 1'))
+    await tick()
+    await engine.idle()
+    expect(await speakerQueue()).toEqual(['3', '1', '4', '5', '2'])
+
+    // A moment after a rearrangement the speaker can still report an old
+    // position, here Song 1's, while Song 3 plays on.
+    driver.reportQueueTrackNumber(KITCHEN, 2)
+    await engine.refresh()
+    const view = engine.view('guest-one', false).party
+    expect(view?.current?.title).toBe('Song 3')
+    expect(view?.played.map((track) => track.title)).toEqual(['Song 1', 'Song 2'])
+  })
+
   it('adds a searched song with a vote from whoever added it', async () => {
     await engine.add('guest-one', catalogSong(99))
     const first = engine.view('guest-one', false).party?.upcoming[0]
