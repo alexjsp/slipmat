@@ -16,6 +16,18 @@ export const partyDeviceIdSchema = z
   .max(64)
   .regex(/^[A-Za-z0-9_-]+$/)
 
+/**
+ * The party's invite token, on every party request made through the guest
+ * port (the one a tunnel exposes to the internet). As a header, or as
+ * `?invite=` where a header can't be set, as on a WebSocket.
+ */
+export const PARTY_INVITE_HEADER = 'x-slipmat-invite'
+
+/** The invite link's path: `/party/<token>`. */
+export function partyInvitePath(token: string): string {
+  return `/party/${encodeURIComponent(token)}`
+}
+
 /** How many played tracks the party view keeps above the current one. */
 export const PARTY_PLAYED_LIMIT = 5
 
@@ -60,6 +72,8 @@ export const partyViewSchema = z.object({
   /** Guests can search and add songs (an Apple Music account is known). */
   canAdd: z.boolean(),
   hideExplicit: z.boolean(),
+  /** Goes in the invite link; changes when the host resets the link. */
+  inviteToken: z.string(),
 })
 export type PartyView = z.infer<typeof partyViewSchema>
 
@@ -67,6 +81,12 @@ export const partyStateSchema = z.object({
   party: partyViewSchema.nullable(),
   /** Gets playback controls, removal and End Party. True for everyone when no password is set. */
   isHost: z.boolean(),
+  /**
+   * Where guests outside the house can reach the party, when Slipmat has a
+   * public address. Invites use `publicUrl + partyInvitePath(token)` then, and
+   * the address the page was loaded from otherwise.
+   */
+  publicUrl: z.string().nullable(),
 })
 export type PartyState = z.infer<typeof partyStateSchema>
 
@@ -108,3 +128,47 @@ export const partyEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('party'), state: partyStateSchema }),
 ])
 export type PartyEvent = z.infer<typeof partyEventSchema>
+
+/** Where Slipmat's public address came from. */
+export const publicUrlSourceSchema = z.enum(['settings', 'env', 'tailscale'])
+export type PublicUrlSource = z.infer<typeof publicUrlSourceSchema>
+
+/** Whether guests outside the house can reach the party, for the host. */
+export const publicAccessSchema = z.object({
+  /** Null when there is no public address: invites only work on the home network. */
+  url: z.string().nullable(),
+  source: publicUrlSourceSchema.nullable(),
+  /** The port a tunnel or reverse proxy should point at. */
+  guestPort: z.number().int(),
+  /** The address typed into Settings, which wins over the others. */
+  settingsUrl: z.string().nullable(),
+  /** What Tailscale looks like from here, when it's around; for the Settings page. */
+  tailscale: z
+    .object({
+      /** The machine's own address on the tailnet, Funnel or not. */
+      url: z.string().nullable(),
+      funnel: z.boolean(),
+      /** Why Funnel's address isn't being used, when it isn't. */
+      problem: z.string().nullable(),
+    })
+    .nullable(),
+  check: z.object({
+    status: z.enum(['ok', 'failed', 'unchecked']),
+    /** Why it failed, in words for the host. */
+    message: z.string().nullable(),
+    checkedAt: z.string().datetime().nullable(),
+  }),
+})
+export type PublicAccess = z.infer<typeof publicAccessSchema>
+
+export const publicAccessInputSchema = z.object({
+  /** Null or empty to clear it and go back to the configured or detected address. */
+  url: z
+    .string()
+    .trim()
+    .url()
+    .refine((value) => /^https?:\/\//.test(value), 'Expected an http:// or https:// address')
+    .nullable()
+    .or(z.literal('').transform(() => null)),
+})
+export type PublicAccessInput = z.input<typeof publicAccessInputSchema>

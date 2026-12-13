@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import {
   PARTY_PLAYED_LIMIT,
@@ -47,6 +47,8 @@ type PartyRecord = {
   shuffle: boolean
   hideExplicit: boolean
   startedAt: string
+  /** In the invite link; needed to reach the party from outside the house. */
+  inviteToken: string
   /** The activation is still adding and deduplicating; leave positions alone. */
   filling: boolean
   entries: PartyEntry[]
@@ -133,6 +135,8 @@ export class PartyEngine {
         this.record = JSON.parse(saved) as PartyRecord | null
         // Whatever was filling the queue didn't survive the restart either.
         if (this.record) this.record.filling = false
+        // Saved before invite links existed.
+        if (this.record && !this.record.inviteToken) this.record.inviteToken = newInviteToken()
       } catch (err) {
         this.logger.warn({ err }, 'ignoring an unreadable saved party')
       }
@@ -189,6 +193,7 @@ export class PartyEngine {
       shuffle: preset.shuffle,
       hideExplicit: preset.partyHideExplicit,
       startedAt: new Date(this.now()).toISOString(),
+      inviteToken: newInviteToken(),
       filling: true,
       entries: [],
       physical: [],
@@ -239,6 +244,7 @@ export class PartyEngine {
       shuffle: options.shuffle,
       hideExplicit: options.hideExplicit,
       startedAt: new Date(this.now()).toISOString(),
+      inviteToken: newInviteToken(),
       filling: false,
       entries: [],
       physical: [],
@@ -294,9 +300,42 @@ export class PartyEngine {
     this.changed()
   }
 
+  /**
+   * A new invite link, for when the old one has got out. Guests already in
+   * keep going: they're sent the new token with the next update.
+   */
+  resetInvite(): string {
+    const record = this.requireParty()
+    record.inviteToken = newInviteToken()
+    this.logger.info('party invite link reset')
+    this.changed()
+    return record.inviteToken
+  }
+
+  /** Is this the current party's invite token? */
+  acceptsInvite(token: string | null | undefined): boolean {
+    const expected = this.record?.inviteToken
+    if (!expected || !token) return false
+    const a = Buffer.from(token)
+    const b = Buffer.from(expected)
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+
+  /**
+   * Is this speaker artwork part of the party? Guests outside the house may
+   * only fetch the party's own art, never any other page on a speaker.
+   */
+  showsArt(zone: string, path: string): boolean {
+    const record = this.record
+    if (!record) return false
+    const wanted = `/api/art?zone=${encodeURIComponent(zone)}&path=${encodeURIComponent(path)}`
+    return [...record.entries, ...record.played].some((entry) => this.artUrl(entry) === wanted)
+  }
+
   // --- what guests see --------------------------------------------------------
 
-  view(deviceId: string | null, isHost: boolean): PartyState {
+  /** Everything but the public address, which the routes know. */
+  view(deviceId: string | null, isHost: boolean): Omit<PartyState, 'publicUrl'> {
     const record = this.record
     if (!record) return { party: null, isHost }
     const group = this.group()
@@ -341,6 +380,7 @@ export class PartyEngine {
       upcoming: upcoming.map((entry) => track(entry, { votable: true })),
       canAdd: this.appleSerial() !== null,
       hideExplicit: record.hideExplicit,
+      inviteToken: record.inviteToken,
     }
     return { party: view, isHost }
   }
@@ -692,6 +732,11 @@ export class PartyEngine {
   private persist() {
     this.deps.settings.set(STATE_KEY, JSON.stringify(this.record))
   }
+}
+
+/** Long enough not to be guessed, short enough for a tidy QR code. */
+function newInviteToken(): string {
+  return randomBytes(12).toString('base64url')
 }
 
 /**

@@ -30,6 +30,24 @@ const mqttTopic = z
 const envSchema = z.object({
   SLIPMAT_HOST: z.string().default('0.0.0.0'),
   SLIPMAT_PORT: z.coerce.number().int().min(1).max(65535).default(5544),
+  /**
+   * The guest-only port: the party and nothing else, with everyone treated as
+   * a guest. This is what a tunnel or reverse proxy puts on the internet.
+   */
+  SLIPMAT_GUEST_PORT: z.coerce.number().int().min(1).max(65535).default(5545),
+  /**
+   * Where the guest port can be reached from outside, such as
+   * https://party.example.com. Unset uses Tailscale Funnel's address when
+   * there is one; an address typed into Settings wins over both.
+   */
+  SLIPMAT_PUBLIC_URL: z
+    .string()
+    .url()
+    .refine((value) => /^https?:\/\//.test(value), 'Expected an http:// or https:// address')
+    .transform((value) => value.replace(/\/+$/, ''))
+    .optional(),
+  /** tailscaled's local socket, read to find a Funnel address. */
+  SLIPMAT_TAILSCALE_SOCKET: z.string().default('/var/run/tailscale/tailscaled.sock'),
   SLIPMAT_DATA_DIR: z.string().default('./data'),
   SLIPMAT_LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error']).default('info'),
 
@@ -124,6 +142,9 @@ export type MqttConfig = {
 export type Config = {
   host: string
   port: number
+  guestPort: number
+  publicUrl: string | undefined
+  tailscaleSocket: string
   dataDir: string
   logLevel: 'trace' | 'debug' | 'info' | 'warn' | 'error'
   password: string | undefined
@@ -159,6 +180,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     host: parsed.SLIPMAT_HOST,
     port: parsed.SLIPMAT_PORT,
+    guestPort: parsed.SLIPMAT_GUEST_PORT,
+    publicUrl: parsed.SLIPMAT_PUBLIC_URL,
+    tailscaleSocket: parsed.SLIPMAT_TAILSCALE_SOCKET,
     dataDir: parsed.SLIPMAT_DATA_DIR,
     logLevel: parsed.SLIPMAT_LOG_LEVEL,
     password: parsed.SLIPMAT_PASSWORD,

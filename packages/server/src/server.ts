@@ -3,13 +3,18 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fastifyStatic from '@fastify/static'
 import fastifyWebsocket from '@fastify/websocket'
-import { type HomeKitZone, homekitZoneSelectionRequestSchema } from '@slipmat/shared'
+import {
+  type HomeKitZone,
+  homekitZoneSelectionRequestSchema,
+  publicAccessInputSchema,
+} from '@slipmat/shared'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { ZodError } from 'zod'
 import { registerAuth } from './auth.js'
 import type { Config } from './config.js'
 import { openDatabase } from './db/index.js'
 import { DeviceStore } from './devices.js'
+import { buildGuestServer } from './guest-server.js'
 import type { HomeKitBridge } from './homekit/bridge.js'
 import type { Logger } from './logger.js'
 import type { MqttPublisher } from './mqtt/bridge.js'
@@ -18,6 +23,7 @@ import { PartyEngine } from './party/engine.js'
 import { ITunesCatalog } from './party/itunes.js'
 import { ActivationEngine } from './presets/activate.js'
 import { PresetRepository } from './presets/repository.js'
+import { PublicAccessMonitor, type TailscaleStatus, tailscaleOverSocket } from './public-access.js'
 import { registerPartyRoutes } from './routes/party.js'
 import { registerPlaybackRoutes } from './routes/playback.js'
 import { registerPresetRoutes } from './routes/presets.js'
@@ -47,9 +53,30 @@ export type BuildServerOptions = {
   mqttConnect?: MqttConnect
   /** Injected by tests so party search never reaches Apple. */
   catalog?: ITunesCatalog
+  /** Injected by tests in place of asking a real tailscaled. */
+  tailscale?: () => Promise<TailscaleStatus | null>
+  /** Injected by tests for the public address's reachability check. */
+  fetch?: typeof fetch
 }
 
 export type App = FastifyInstance
+
+/**
+ * What runs alongside the main app: the guest-only server for the guest port,
+ * and what watches the public address, which is started once both are
+ * listening so its first check can find the guest port.
+ *
+ * Kept off the app itself: a Fastify instance is thenable, so an async
+ * function returning one hands back what it resolves to, extras or not.
+ */
+export type Companions = { guest: FastifyInstance; publicAccess: PublicAccessMonitor }
+const companions = new WeakMap<App, Companions>()
+
+export function companionsOf(app: App): Companions {
+  const found = companions.get(app)
+  if (!found) throw new Error('Not an app made by buildServer')
+  return found
+}
 
 export async function buildServer({
   config,
@@ -57,6 +84,8 @@ export async function buildServer({
   driver: injected,
   mqttConnect,
   catalog,
+  tailscale,
+  fetch: fetchImpl,
 }: BuildServerOptions): Promise<App> {
   // Widened to FastifyBaseLogger deliberately: passing pino's concrete Logger
   // specialises Fastify's logger generic, which then makes every route module
@@ -149,12 +178,32 @@ export async function buildServer({
       queueFilled: (presetId) => party.queueFilled(presetId),
     },
   })
+  const publicAccess = new PublicAccessMonitor({
+    settings,
+    configuredUrl: config.publicUrl,
+    guestPort: config.guestPort,
+    logger,
+    tailscale: tailscale ?? tailscaleOverSocket(config.tailscaleSocket),
+    fetch: fetchImpl,
+  })
+  app.addHook('onClose', async () => publicAccess.stop())
+  const publicUrl = () => publicAccess.url()
   await registerPartyRoutes(app, {
+    mode: 'home',
     party,
     catalog: partyCatalog,
     isHost: auth.isSignedIn,
     logger,
+    publicUrl,
   })
+
+  app.get('/api/public-access', async () => publicAccess.state())
+  app.put('/api/public-access', async (request) => {
+    const { url } = publicAccessInputSchema.parse(request.body)
+    publicAccess.setSettingsUrl(url)
+    return publicAccess.state()
+  })
+  app.post('/api/public-access/check', async () => publicAccess.recheck())
 
   // Reality can drift while we're not looking (someone pauses in the Sonos app,
   // a speaker reboots), so re-derive active state whenever anything changes.
@@ -325,5 +374,17 @@ export async function buildServer({
     logger.warn({ webRoot }, 'no built UI found; serving API only')
   }
 
+  const guest = await buildGuestServer({
+    party,
+    catalog: partyCatalog,
+    driver,
+    logger,
+    publicUrl,
+    instance: publicAccess.instance,
+    webRoot,
+  })
+  app.addHook('onClose', async () => guest.close())
+
+  companions.set(app, { guest, publicAccess })
   return app
 }

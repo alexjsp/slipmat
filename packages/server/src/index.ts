@@ -1,7 +1,7 @@
 import { type BonjourAdvertiser, startBonjour } from './bonjour.js'
 import { loadConfig } from './config.js'
 import { createLogger } from './logger.js'
-import { buildServer } from './server.js'
+import { buildServer, companionsOf } from './server.js'
 
 const config = loadConfig()
 const logger = createLogger(config)
@@ -26,6 +26,10 @@ async function main() {
 
   await app.listen({ host: config.host, port: config.port })
   logger.info({ host: config.host, port: config.port }, 'slipmat listening')
+  const { guest, publicAccess } = companionsOf(app)
+  await guest.listen({ host: config.host, port: config.guestPort })
+  logger.info({ port: config.guestPort }, 'party guests welcome on the guest port')
+  await publicAccess.start()
 
   // Started here rather than in buildServer, so tests never advertise anything.
   if (config.bonjour) {

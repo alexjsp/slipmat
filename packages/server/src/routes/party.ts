@@ -1,5 +1,6 @@
 import {
   PARTY_DEVICE_HEADER,
+  PARTY_INVITE_HEADER,
   type PartyEvent,
   type PartySearchResponse,
   partyAddInputSchema,
@@ -12,23 +13,44 @@ import { z } from 'zod'
 import type { Logger } from '../logger.js'
 import { type PartyEngine, PartyError } from '../party/engine.js'
 import { type ITunesCatalog, RateLimiter } from '../party/itunes.js'
+import { REACHABLE_PATH } from '../public-access.js'
+import type { SonosDriver } from '../sonos/driver.js'
 
 export type PartyRoutesDeps = {
   party: PartyEngine
   catalog: ITunesCatalog
-  /** Signed in, a paired device, or no password set: the host. */
-  isHost: (request: FastifyRequest) => boolean
   logger: Logger
-}
+  /** Where guests outside the house reach the party, if anywhere. */
+  publicUrl: () => string | null
+} & (
+  | {
+      /** The main port: on the home network, alongside everything else. */
+      mode: 'home'
+      /** Signed in, a paired device, or no password set: the host. */
+      isHost: (request: FastifyRequest) => boolean
+    }
+  | {
+      /**
+       * The guest port, which a tunnel may put on the internet. Everyone is a
+       * guest, every request needs the party's invite token, and the host's
+       * routes aren't here at all.
+       */
+      mode: 'guest'
+      driver: Pick<SonosDriver, 'fetchArt'>
+      /** Answers the reachability check, so it knows it found this Slipmat. */
+      instance: string
+    }
+)
+
+const artQuerySchema = z.object({ zone: z.string().min(1), path: z.string().min(1) })
 
 /**
- * The party, as anyone on the network sees it. Every route here is public;
- * the ones only the host may use check for themselves.
+ * The party, as guests see it. Every route here is public; the ones only the
+ * host may use check for themselves.
  */
-export async function registerPartyRoutes(
-  app: FastifyInstance,
-  { party, catalog, isHost, logger }: PartyRoutesDeps,
-) {
+export async function registerPartyRoutes(app: FastifyInstance, deps: PartyRoutesDeps) {
+  const { party, catalog, logger, publicUrl } = deps
+  const isHost = deps.mode === 'home' ? deps.isHost : () => false
   // Per guest, and per address so a guest can't dodge it by making up new ids.
   const votes = new RateLimiter(30, 60_000)
   const searches = new RateLimiter(10, 60_000)
@@ -56,7 +78,10 @@ export async function registerPartyRoutes(
     if (!isHost(request)) throw new PartyError('Only the host can do that', 403)
   }
 
-  const view = (request: FastifyRequest) => party.view(deviceFrom(request), isHost(request))
+  const view = (request: FastifyRequest) => ({
+    ...party.view(deviceFrom(request), isHost(request)),
+    publicUrl: publicUrl(),
+  })
 
   const fail = (reply: FastifyReply, err: unknown) => {
     if (err instanceof PartyError) {
@@ -68,14 +93,62 @@ export async function registerPartyRoutes(
     throw err
   }
 
+  if (deps.mode === 'guest') {
+    const { driver, instance } = deps
+    app.get(REACHABLE_PATH, async () => ({ slipmat: 'guest', instance }))
+
+    // Needs the invite token, which the link carries. The artwork doesn't (an
+    // image can't send a header), but is only ever the party's own.
+    app.addHook('onRequest', async (request, reply) => {
+      const route = request.routeOptions.url
+      if (!route?.startsWith('/api/party') || route === REACHABLE_PATH) return
+      const query = request.query as { invite?: unknown } | undefined
+      const raw = request.headers[PARTY_INVITE_HEADER] ?? query?.invite
+      const token = Array.isArray(raw) ? raw[0] : raw
+      if (!party.acceptsInvite(typeof token === 'string' ? token : null)) {
+        return reply.status(404).send({
+          error: 'party',
+          message: 'This party is over, or the host has changed the invite link',
+        })
+      }
+    })
+
+    app.get('/api/art', async (request, reply) => {
+      const query = artQuerySchema.safeParse(request.query)
+      if (!query.success || !party.showsArt(query.data.zone, query.data.path)) {
+        return reply.status(404).send({ error: 'not_found', message: 'Artwork unavailable' })
+      }
+      try {
+        const art = await driver.fetchArt(query.data.zone, query.data.path)
+        return reply
+          .header('content-type', art.contentType)
+          .header('x-content-type-options', 'nosniff')
+          .header('cache-control', 'public, max-age=3600')
+          .send(Buffer.from(art.body))
+      } catch {
+        return reply.status(404).send({ error: 'not_found', message: 'Artwork unavailable' })
+      }
+    })
+  }
+
   app.get('/api/party', async (request) => view(request))
 
   app.get('/api/party/events', { websocket: true }, (socket, request) => {
     const device = deviceFrom(request)
     const host = isHost(request)
+    // Through the guest port, an invite lets someone into one party: when it
+    // ends they're told, and not carried on into the next.
+    const partyId = deps.mode === 'guest' ? party.view(null, false).party?.id : undefined
     const send = () => {
       if (socket.readyState !== socket.OPEN) return
-      const event: PartyEvent = { type: 'party', state: party.view(device, host) }
+      const state = { ...party.view(device, host), publicUrl: publicUrl() }
+      if (partyId !== undefined && state.party?.id !== partyId) {
+        const over: PartyEvent = { type: 'party', state: { ...state, party: null } }
+        socket.send(JSON.stringify(over))
+        socket.close()
+        return
+      }
+      const event: PartyEvent = { type: 'party', state }
       socket.send(JSON.stringify(event))
     }
     send()
@@ -142,6 +215,8 @@ export async function registerPartyRoutes(
     }
   })
 
+  if (deps.mode === 'guest') return
+
   app.delete('/api/party/tracks/:id', async (request, reply) => {
     try {
       requireHost(request)
@@ -168,6 +243,16 @@ export async function registerPartyRoutes(
     try {
       requireHost(request)
       party.end('the host ended it')
+      return view(request)
+    } catch (err) {
+      return fail(reply, err)
+    }
+  })
+
+  app.post('/api/party/invite', async (request, reply) => {
+    try {
+      requireHost(request)
+      party.resetInvite()
       return view(request)
     } catch (err) {
       return fail(reply, err)
