@@ -14,7 +14,7 @@ import type { Logger } from '../logger.js'
 import { type PartyEngine, PartyError } from '../party/engine.js'
 import { type ITunesCatalog, RateLimiter } from '../party/itunes.js'
 import { REACHABLE_PATH } from '../public-access.js'
-import type { SonosDriver } from '../sonos/driver.js'
+import { type ArtCache, serveArt } from '../sonos/art-cache.js'
 
 export type PartyRoutesDeps = {
   party: PartyEngine
@@ -36,7 +36,7 @@ export type PartyRoutesDeps = {
        * routes aren't here at all.
        */
       mode: 'guest'
-      driver: Pick<SonosDriver, 'fetchArt'>
+      art: Pick<ArtCache, 'get'>
       /** Answers the reachability check, so it knows it found this Slipmat. */
       instance: string
     }
@@ -94,7 +94,7 @@ export async function registerPartyRoutes(app: FastifyInstance, deps: PartyRoute
   }
 
   if (deps.mode === 'guest') {
-    const { driver, instance } = deps
+    const { art, instance } = deps
     app.get(REACHABLE_PATH, async () => ({ slipmat: 'guest', instance }))
 
     // Needs the invite token, which the link carries. The artwork doesn't (an
@@ -118,16 +118,7 @@ export async function registerPartyRoutes(app: FastifyInstance, deps: PartyRoute
       if (!query.success || !party.showsArt(query.data.zone, query.data.path)) {
         return reply.status(404).send({ error: 'not_found', message: 'Artwork unavailable' })
       }
-      try {
-        const art = await driver.fetchArt(query.data.zone, query.data.path)
-        return reply
-          .header('content-type', art.contentType)
-          .header('x-content-type-options', 'nosniff')
-          .header('cache-control', 'public, max-age=3600')
-          .send(Buffer.from(art.body))
-      } catch {
-        return reply.status(404).send({ error: 'not_found', message: 'Artwork unavailable' })
-      }
+      return serveArt(art, query.data.zone, query.data.path, reply)
     })
   }
 

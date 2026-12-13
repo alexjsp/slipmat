@@ -21,7 +21,7 @@ describe('the guest port’s web app', () => {
     app = await buildGuestServer({
       party: { on() {}, off() {} } as unknown as PartyEngine,
       catalog: {} as ITunesCatalog,
-      driver: { fetchArt: async () => ({ body: new ArrayBuffer(0), contentType: 'image/jpeg' }) },
+      art: { get: async () => ({ body: new ArrayBuffer(0), contentType: 'image/jpeg' }) },
       logger: createLogger({ logLevel: 'error' }),
       publicUrl: () => null,
       instance: 'test',

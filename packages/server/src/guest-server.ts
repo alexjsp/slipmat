@@ -7,12 +7,12 @@ import type { Logger } from './logger.js'
 import type { PartyEngine } from './party/engine.js'
 import type { ITunesCatalog } from './party/itunes.js'
 import { registerPartyRoutes } from './routes/party.js'
-import type { SonosDriver } from './sonos/driver.js'
+import type { ArtCache } from './sonos/art-cache.js'
 
 export type GuestServerDeps = {
   party: PartyEngine
   catalog: ITunesCatalog
-  driver: Pick<SonosDriver, 'fetchArt'>
+  art: Pick<ArtCache, 'get'>
   logger: Logger
   publicUrl: () => string | null
   instance: string
@@ -47,7 +47,7 @@ export async function buildGuestServer(deps: GuestServerDeps): Promise<FastifyIn
     catalog: deps.catalog,
     logger: deps.logger,
     publicUrl: deps.publicUrl,
-    driver: deps.driver,
+    art: deps.art,
     instance: deps.instance,
   })
 

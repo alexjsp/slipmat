@@ -332,6 +332,23 @@ export class PartyEngine {
     return [...record.entries, ...record.played].some((entry) => this.artUrl(entry) === wanted)
   }
 
+  /** The speaker art for what's playing and the next few songs, to fetch ahead. */
+  artComingUp(count = 30): { zoneId: string; path: string }[] {
+    const record = this.record
+    if (!record) return []
+    const current = record.entries.find((entry) => entry.id === record.currentId)
+    return [...(current ? [current] : []), ...this.upcomingOrder().slice(0, count)]
+      .filter((entry) => !entry.appleArtUrl && !entry.addedBy && entry.artUrl)
+      .flatMap((entry) => {
+        try {
+          const parsed = new URL(entry.artUrl as string)
+          return [{ zoneId: record.groupId, path: `${parsed.pathname}${parsed.search}` }]
+        } catch {
+          return []
+        }
+      })
+  }
+
   // --- what guests see --------------------------------------------------------
 
   /** Everything but the public address, which the routes know. */

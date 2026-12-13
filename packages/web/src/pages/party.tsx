@@ -217,6 +217,8 @@ function PartyQueue({
     currentRef.current?.scrollIntoView({ block: 'start' })
   }, [])
 
+  useSnapToCurrent(currentRef, party.current?.id ?? null)
+
   const order = [
     ...party.played.map((track) => track.id),
     party.current?.id ?? '',
@@ -565,4 +567,70 @@ function Equaliser() {
       ))}
     </span>
   )
+}
+
+/** Come to rest this close to what's playing, and the page settles on it. */
+const SNAP_DISTANCE = 64
+/** When the song changes, follow it from this far away. */
+const FOLLOW_DISTANCE = 160
+
+/**
+ * Settles the page on the playing song when a scroll stops close to it, as the
+ * iOS app does, and follows the next song when the current one changes from
+ * there. Anyone scrolled well away, to the played songs or far down the queue,
+ * is left where they are.
+ */
+function useSnapToCurrent(ref: React.RefObject<HTMLElement | null>, currentId: string | null) {
+  const offset = () => {
+    const el = ref.current
+    if (!el) return null
+    // The sticky header's height, which the card's scroll margin leaves room for.
+    const margin = Number.parseFloat(getComputedStyle(el).scrollMarginTop) || 0
+    return el.getBoundingClientRect().top - margin
+  }
+  const settle = (within: number) => {
+    const distance = offset()
+    if (distance === null || Math.abs(distance) <= 1 || Math.abs(distance) >= within) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    window.scrollBy({ top: distance, behavior: reduce ? 'auto' : 'smooth' })
+  }
+  const settleRef = useRef(settle)
+  settleRef.current = settle
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let touching = false
+    const later = () => {
+      clearTimeout(timer)
+      // Not while a finger is still on the glass: it isn't done scrolling.
+      if (!touching) timer = setTimeout(() => settleRef.current(SNAP_DISTANCE), 160)
+    }
+    const down = () => {
+      touching = true
+      clearTimeout(timer)
+    }
+    const up = () => {
+      touching = false
+      later()
+    }
+    window.addEventListener('scroll', later, { passive: true })
+    window.addEventListener('touchstart', down, { passive: true })
+    window.addEventListener('touchend', up, { passive: true })
+    window.addEventListener('touchcancel', up, { passive: true })
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('scroll', later)
+      window.removeEventListener('touchstart', down)
+      window.removeEventListener('touchend', up)
+      window.removeEventListener('touchcancel', up)
+    }
+  }, [])
+
+  const previous = useRef(currentId)
+  useEffect(() => {
+    if (previous.current === currentId) return
+    previous.current = currentId
+    // After the played list has grown by a row and pushed the card down.
+    requestAnimationFrame(() => settleRef.current(FOLLOW_DISTANCE))
+  }, [currentId])
 }

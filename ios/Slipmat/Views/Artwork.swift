@@ -68,10 +68,19 @@ final class ArtworkCache {
   /// The first of the two downloads to come back with an image.
   private static func fetch(_ url: URL, orAppleMusicArtworkFor track: SonosKit.Track?) async -> Data? {
     func download(_ url: URL) async -> Data? {
-      guard let (data, response) = try? await URLSession.shared.data(from: url),
-        (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, !data.isEmpty
-      else { return nil }
-      return data
+      // Slipmat answers 503 while a slow speaker is still finding the art; it's kept for us.
+      for attempt in 0..<4 {
+        guard let (data, response) = try? await artworkSession.data(from: url) else { return nil }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if status == 503, attempt < 3 {
+          try? await Task.sleep(for: .seconds(2 * (attempt + 1)))
+          if Task.isCancelled { return nil }
+          continue
+        }
+        guard status < 400, !data.isEmpty else { return nil }
+        return data
+      }
+      return nil
     }
     return await withTaskGroup(of: Data?.self) { group in
       group.addTask { await download(url) }
@@ -88,6 +97,15 @@ final class ArtworkCache {
       return nil
     }
   }
+
+  /// Artwork has its own connections, so a page of slow art can't hold up votes and updates
+  /// waiting on the same server.
+  nonisolated private static let artworkSession: URLSession = {
+    let configuration = URLSessionConfiguration.default
+    configuration.timeoutIntervalForRequest = 20
+    configuration.httpMaximumConnectionsPerHost = 4
+    return URLSession(configuration: configuration)
+  }()
 
   // MARK: Disk
 

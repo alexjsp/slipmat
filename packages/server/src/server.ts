@@ -34,6 +34,7 @@ import { registerTriggerRoutes } from './routes/triggers.js'
 import { registerWebhookRoutes } from './routes/webhooks.js'
 import { SettingsStore } from './settings.js'
 import { AppleMusicAccount } from './sonos/apple-music.js'
+import { ArtCache } from './sonos/art-cache.js'
 import { createDriver } from './sonos/create-driver.js'
 import type { SonosDriver } from './sonos/driver.js'
 import { SourceCache } from './sources/cache.js'
@@ -130,7 +131,8 @@ export async function buildServer({
   }))
 
   await registerSystemRoutes(app, { store, changes })
-  await registerPlaybackRoutes(app, { driver, store })
+  const art = new ArtCache(driver)
+  await registerPlaybackRoutes(app, { driver, store, art })
 
   const appleMusic = new AppleMusicAccount({ driver, settings })
   appleMusic.start()
@@ -162,6 +164,8 @@ export async function buildServer({
   })
   party.start()
   app.addHook('onClose', async () => party.stop())
+  // Guests scroll through what's coming up; have its art ready before they do.
+  party.on('change', () => art.warm(party.artComingUp()))
 
   const engine = new ActivationEngine({
     db,
@@ -379,7 +383,7 @@ export async function buildServer({
   const guest = await buildGuestServer({
     party,
     catalog: partyCatalog,
-    driver,
+    art,
     logger,
     publicUrl,
     instance: publicAccess.instance,
