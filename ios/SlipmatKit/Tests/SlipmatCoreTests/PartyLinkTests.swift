@@ -192,6 +192,20 @@ extension PartySessionTests {
     session.suspend()
   }
 
+  @Test func staysInTheLinkedPartyAfterARestartUntilLeaving() async throws {
+    let session = try await linkedSession()
+    session.suspend()
+
+    let relaunched = try makeSession()
+    #expect(relaunched.link == link)
+    relaunched.start()
+    #expect(await eventually { events.lastRequest?.url?.host() == "slipmat.tailnet.ts.net" })
+    relaunched.leave()
+    relaunched.suspend()
+
+    #expect(try makeSession().link == nil)
+  }
+
   @Test func aLinkToThePartyAlreadyShowingChangesNothing() async throws {
     party.state.party?.inviteToken = "tok-1"
     let session = try await startedSession()

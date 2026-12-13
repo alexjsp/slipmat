@@ -275,7 +275,7 @@ private struct PartyQueue: View {
         LazyVStack(spacing: 0) {
         ForEach(party.played) { track in
           PlayedRow(track: track, artURL: session.artURL(track))
-            .partyRow()
+            .partyRow(inset: PartyRowInset.value)
         }
         CurrentCard(party: party, isHost: session.isHost)
           .partyRow(vertical: 10)
@@ -306,7 +306,7 @@ private struct PartyQueue: View {
               track: track, artURL: session.artURL(track),
               busy: session.voting.contains(track.id)
             ) { vote(track) }
-            .partyRow()
+            .partyRow(inset: PartyRowInset.value)
             .contextMenu {
               if session.isHost {
                 Button("Remove", systemImage: "trash", role: .destructive) { remove(track) }
@@ -430,8 +430,12 @@ private struct PartyEndedView: View {
 
 extension View {
   /// A row of the party list: no separators or row background, so the backdrop shows through.
-  fileprivate func partyRow(vertical: CGFloat = 3) -> some View {
-    padding(EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16))
+  /// The screen's 16pt margin, which the card, the + and every row's contents line up on.
+  /// A song row passes `inset`, its own padding (room for its highlight), so its contents
+  /// still land on the margin.
+  fileprivate func partyRow(vertical: CGFloat = 3, inset: CGFloat = 0) -> some View {
+    padding(
+      EdgeInsets(top: vertical, leading: 16 - inset, bottom: vertical, trailing: 16 - inset))
   }
 }
 
@@ -562,6 +566,11 @@ private struct HostTransport: View {
   }
 }
 
+/// How far a song row's highlight reaches past its contents.
+private enum PartyRowInset {
+  static let value: CGFloat = 8
+}
+
 private struct PlayedRow: View {
   var track: PartyTrack
   var artURL: URL?
@@ -572,7 +581,7 @@ private struct PlayedRow: View {
       TrackText(track: track, compact: true)
       Spacer(minLength: 0)
     }
-    .padding(.horizontal, 12)
+    .padding(.horizontal, PartyRowInset.value)
     .opacity(0.45)
     .accessibilityLabel("Played: \(track.title ?? "Unknown"), \(track.artist ?? "")")
   }
@@ -601,7 +610,7 @@ private struct UpcomingRow: View {
           VoteBadge(votes: track.votes, voted: track.votedByMe)
         }
       }
-      .padding(.horizontal, 12)
+      .padding(.horizontal, PartyRowInset.value)
       .padding(.vertical, 8)
       .background(
         .white.opacity(track.votedByMe ? 0.10 : 0), in: .rect(cornerRadius: 18, style: .continuous)

@@ -13,7 +13,7 @@ import Observation
 /// An "Open in app" link (`open(_:)`) overrides both: the session follows that party as a guest
 /// at the link's address, paired or not, until the person leaves it (`leave()`). When that party
 /// ends, or its link stops working, it says so in `ended` and stops trying, rather than looking
-/// for another.
+/// for another. The link is kept, so the app opens on that party again after it restarts.
 @MainActor
 @Observable
 public final class PartySession {
@@ -66,16 +66,24 @@ public final class PartySession {
   @ObservationIgnored private var pendingVotes: [String: Bool] = [:]
   /// The party the link let this device into. Another party at the same address isn't it.
   @ObservationIgnored private var linkedPartyID: String?
+  /// Where the link, and the party it let this device into, are kept between launches.
+  @ObservationIgnored private let defaults: UserDefaults?
+  private static let savedLinkKey = "slipmat.party.link"
+
+  private struct SavedLink: Codable {
+    var link: PartyLink
+    var partyID: String?
+  }
 
   public convenience init(connection: ServerConnection, defaults: UserDefaults) {
     self.init(
       connection: connection, deviceID: PartyDeviceID.current(in: defaults),
-      transport: URLSession.shared, eventSource: WebSocketEventSource())
+      transport: URLSession.shared, eventSource: WebSocketEventSource(), defaults: defaults)
   }
 
   init(
     connection: ServerConnection, deviceID: String, transport: any HTTPTransport,
-    eventSource: any EventSource, browses: Bool = true,
+    eventSource: any EventSource, defaults: UserDefaults? = nil, browses: Bool = true,
     reconnectDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(5), .seconds(15)],
     pollInterval: Duration = .seconds(4)
   ) {
@@ -86,6 +94,22 @@ public final class PartySession {
     self.browses = browses
     self.reconnectDelays = reconnectDelays
     self.pollInterval = pollInterval
+    self.defaults = defaults
+    if let data = defaults?.data(forKey: Self.savedLinkKey),
+      let saved = try? JSONDecoder().decode(SavedLink.self, from: data)
+    {
+      link = saved.link
+      linkedPartyID = saved.partyID
+    }
+  }
+
+  private func saveLink() {
+    guard let defaults else { return }
+    if let link, let data = try? JSONEncoder().encode(SavedLink(link: link, partyID: linkedPartyID)) {
+      defaults.set(data, forKey: Self.savedLinkKey)
+    } else {
+      defaults.removeObject(forKey: Self.savedLinkKey)
+    }
   }
 
   // MARK: - Lifecycle
@@ -145,6 +169,7 @@ public final class PartySession {
     suspend()
     link = newLink
     resetLink()
+    saveLink()
     if wasRunning { start() }
     return .joining
   }
@@ -156,6 +181,7 @@ public final class PartySession {
     suspend()
     link = nil
     resetLink()
+    saveLink()
     if wasRunning { start() }
   }
 
@@ -362,6 +388,7 @@ public final class PartySession {
       // The link makes this device a guest, whatever the server would let it do.
       fresh.isHost = false
       if let token = party.inviteToken, !token.isEmpty { link?.token = token }
+      saveLink()
     }
     if fresh.party?.id != state?.party?.id { pendingVotes = [:] }
     if !pendingVotes.isEmpty, var party = fresh.party {

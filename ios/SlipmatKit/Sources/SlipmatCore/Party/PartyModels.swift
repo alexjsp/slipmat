@@ -173,7 +173,7 @@ public enum PartyInvite {
 /// An "Open in app" link from the web party page:
 /// `slipmat://party?url=<percent-encoded base URL>&token=<invite token>`. It opens that party as a
 /// guest, whatever server the app is paired with.
-public struct PartyLink: Sendable, Hashable {
+public struct PartyLink: Sendable, Hashable, Codable {
   /// The server's address as the guest reached it, without a trailing slash: the guest port on
   /// the network, or a public `https://` address.
   public var baseURL: URL

@@ -173,7 +173,7 @@ func makeParty(upcoming: [PartyTrack] = [
       transport: FakeSyncServer(), eventSource: ScriptedEvents(), deviceName: "Test iPhone")
     return PartySession(
       connection: connection, deviceID: "device-1234", transport: party, eventSource: events,
-      browses: false, reconnectDelays: [.milliseconds(30)], pollInterval: .milliseconds(10))
+      defaults: defaults, browses: false, reconnectDelays: [.milliseconds(30)], pollInterval: .milliseconds(10))
   }
 
   /// Started, with the server's first frame in.
