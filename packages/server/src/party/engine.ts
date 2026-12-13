@@ -81,7 +81,15 @@ export type PartyEngineDeps = {
   /** How often to look for queue edits made elsewhere. */
   pollMs?: number
   /** Apple's catalogue, for artwork the speaker is slow to give or doesn't have. */
-  catalog?: { songsById(ids: string[]): Promise<Map<string, CatalogSong>> }
+  catalog?: {
+    songsById(ids: string[]): Promise<Map<string, CatalogSong>>
+    search?(term: string): Promise<CatalogSong[]>
+  }
+  /**
+   * How often to look a library song up in Apple's catalogue by name, for its
+   * artwork. Gently: guests' searches share Apple's limit.
+   */
+  artSearchMs?: number
   now?: () => number
   random?: () => number
 }
@@ -114,6 +122,8 @@ export class PartyEngine {
   private arrangeDeadline: number | null = null
   private pollTimer: NodeJS.Timeout | undefined
   private lockTimer: NodeJS.Timeout | undefined
+  private artSearchTimer: NodeJS.Timeout | undefined
+  private searchingArtwork = false
   private lastLocked: string | null = null
   private readonly onStoreChange = () => this.observe()
 
@@ -142,6 +152,16 @@ export class PartyEngine {
       }
     }
     this.deps.store.on('change', this.onStoreChange)
+    // Songs from someone's own library have no catalogue id, and the speaker
+    // can take half a minute over their art. Apple's copy, found by name, is
+    // quick, so look for it, one song at a time, those coming up first.
+    if (this.deps.catalog?.search) {
+      this.artSearchTimer = setInterval(
+        () => void this.searchArtwork(),
+        this.deps.artSearchMs ?? 5000,
+      )
+      this.artSearchTimer.unref()
+    }
     this.pollTimer = setInterval(() => {
       if (this.record) this.enqueue(() => this.sync({ arrange: true }))
     }, this.deps.pollMs ?? 15_000)
@@ -157,6 +177,7 @@ export class PartyEngine {
     this.deps.store.off('change', this.onStoreChange)
     clearInterval(this.pollTimer)
     clearInterval(this.lockTimer)
+    clearInterval(this.artSearchTimer)
     clearTimeout(this.arrangeTimer)
     this.emitter.removeAllListeners()
   }
@@ -332,8 +353,8 @@ export class PartyEngine {
     return [...record.entries, ...record.played].some((entry) => this.artUrl(entry) === wanted)
   }
 
-  /** The speaker art for what's playing and the next few songs, to fetch ahead. */
-  artComingUp(count = 30): { zoneId: string; path: string }[] {
+  /** The speaker art for what's playing and everything coming up, in order, to fetch ahead. */
+  artComingUp(count = Number.POSITIVE_INFINITY): { zoneId: string; path: string }[] {
     const record = this.record
     if (!record) return []
     const current = record.entries.find((entry) => entry.id === record.currentId)
@@ -682,6 +703,36 @@ export class PartyEngine {
     }
   }
 
+  private async searchArtwork() {
+    const record = this.record
+    const search = this.deps.catalog?.search
+    if (!record || !search || this.searchingArtwork) return
+    const current = record.entries.find((entry) => entry.id === record.currentId)
+    const next = [...(current ? [current] : []), ...this.upcomingOrder()].find(
+      (entry) =>
+        entry.appleArtUrl === undefined &&
+        !entry.addedBy &&
+        !catalogueIdOf(entry.uri) &&
+        entry.title &&
+        entry.artist,
+    )
+    if (!next) return
+    this.searchingArtwork = true
+    try {
+      const songs = await search.call(this.deps.catalog, searchTermFor(next.title!, next.artist!))
+      if (this.record !== record) return
+      const match = songs.find((song) => sameSong(next, song))
+      next.appleArtUrl = match?.artUrl ?? null
+      // Nothing to show anyone when there's no match; just don't ask again.
+      if (next.appleArtUrl) this.changed()
+      else this.persist()
+    } catch (err) {
+      this.logger.debug({ err }, 'party artwork search failed')
+    } finally {
+      this.searchingArtwork = false
+    }
+  }
+
   /** The current track changed: the old one joins the played list and goes to the back. */
   private moveOn(record: PartyRecord, currentId: string | null) {
     const previous = record.entries.find((entry) => entry.id === record.currentId)
@@ -754,6 +805,38 @@ export class PartyEngine {
   private persist() {
     this.deps.settings.set(STATE_KEY, JSON.stringify(this.record))
   }
+}
+
+/** A name, folded so the speaker's and Apple's spellings of it compare equal. */
+function fold(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[([].*?[)\]]/g, ' ')
+    .replace(/\s-\s.*$/, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function searchTermFor(title: string, artist: string): string {
+  return `${fold(title)} ${fold(artist)}`.slice(0, 100)
+}
+
+/**
+ * Is this catalogue song the library song? The same title, give or take a
+ * "(Remastered)" or "- Live", by an artist one of them names.
+ */
+export function sameSong(
+  entry: { title: string | null; artist: string | null },
+  song: Pick<CatalogSong, 'title' | 'artist'>,
+): boolean {
+  if (!entry.title || !entry.artist) return false
+  if (fold(entry.title) !== fold(song.title)) return false
+  const ours = fold(entry.artist)
+  const theirs = fold(song.artist)
+  return !!ours && !!theirs && (ours.includes(theirs) || theirs.includes(ours))
 }
 
 /** Long enough not to be guessed, short enough for a tidy QR code. */

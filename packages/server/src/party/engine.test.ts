@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLogger } from '../logger.js'
 import { FakeSonosDriver } from '../sonos/fake-driver.js'
 import { SystemStateStore } from '../state/store.js'
-import { catalogueIdOf, PartyEngine } from './engine.js'
+import { catalogueIdOf, PartyEngine, sameSong } from './engine.js'
 import type { CatalogSong } from './itunes.js'
 
 // Everything here runs against the fake household.
@@ -360,6 +360,72 @@ describe('PartyEngine', () => {
     await engine.refresh()
     await tick()
     expect(asked).toHaveLength(1)
+  })
+
+  it('finds Apple’s artwork for library songs by name, the ones coming up first', async () => {
+    engine.stop()
+    // Songs from someone's own library: no catalogue id to look up.
+    for (const item of await driver.getQueue(KITCHEN)) {
+      const n = item.uri?.match(/song%3a(\d+)/)?.[1]
+      item.uri = `x-sonos-http:librarytrack%3ai.lib${n}.mp4?sid=204&flags=8232&sn=2`
+      item.artist = 'The Band'
+    }
+    saved.clear()
+    const searched: string[] = []
+    engine = new PartyEngine({
+      driver,
+      store,
+      settings: { get: (key) => saved.get(key), set: (key, value) => saved.set(key, value) },
+      blocklist: () => blocklist,
+      logger,
+      debounceMs: 0,
+      maxWaitMs: 0,
+      pollMs: 60_000,
+      artSearchMs: 1,
+      catalog: {
+        songsById: async () => new Map(),
+        search: async (term) => {
+          searched.push(term)
+          const n = term.match(/song (\d)/)?.[1]
+          // Apple has every song but the third, under a slightly different name.
+          if (n === '3') return [catalogSong(99, { title: 'Song 33', artist: 'The Band' })]
+          return [
+            catalogSong(98, { title: `Song ${n}`, artist: 'Someone Else' }),
+            catalogSong(Number(n), {
+              title: `Song ${n} (Remastered)`,
+              artist: 'The Band & Friends',
+              artUrl: `https://apple.example/${n}.jpg`,
+            }),
+          ]
+        },
+      },
+    })
+    engine.start()
+    engine.begin(preset(), KITCHEN)
+    engine.queueFilled('party-preset')
+    await engine.idle()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+
+    const view = engine.view('guest-one', false).party!
+    expect(searched[0]).toBe(`song ${view.current!.title!.slice(5)} the band`)
+    expect(searched).toHaveLength(5)
+    const art = new Map([view.current!, ...view.upcoming].map((t) => [t.title, t.artUrl]))
+    expect(art.get('Song 2')).toBe('https://apple.example/2.jpg')
+    expect(art.get('Song 3') ?? '').not.toMatch(/apple/)
+  })
+
+  it('tells a library song’s catalogue match by its title and artist', () => {
+    const ours = { title: 'September', artist: 'Earth, Wind & Fire' }
+    expect(sameSong(ours, { title: 'September', artist: 'Earth, Wind & Fire' })).toBe(true)
+    expect(
+      sameSong(ours, { title: 'September (2018 Remaster)', artist: 'Earth Wind and Fire' }),
+    ).toBe(true)
+    expect(sameSong(ours, { title: 'September - Live', artist: 'Earth, Wind & Fire' })).toBe(true)
+    expect(sameSong(ours, { title: 'September', artist: 'Taylor Swift' })).toBe(false)
+    expect(sameSong(ours, { title: 'Boogie Wonderland', artist: 'Earth, Wind & Fire' })).toBe(false)
+    expect(
+      sameSong({ title: 'Beyoncé', artist: 'Beyoncé' }, { title: 'Beyonce', artist: 'Beyonce' }),
+    ).toBe(true)
   })
 
   it('finds the catalogue id behind song and library URIs', () => {

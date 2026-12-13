@@ -131,7 +131,11 @@ export async function buildServer({
   }))
 
   await registerSystemRoutes(app, { store, changes })
-  const art = new ArtCache(driver)
+  // Kept on disk beside the database: the speaker is slow to find art, so
+  // each piece is only ever asked of it once.
+  const art = new ArtCache(driver, {
+    dir: config.dataDir === ':memory:' ? undefined : join(config.dataDir, 'art'),
+  })
   await registerPlaybackRoutes(app, { driver, store, art })
 
   const appleMusic = new AppleMusicAccount({ driver, settings })

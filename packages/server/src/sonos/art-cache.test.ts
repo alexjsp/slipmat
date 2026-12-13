@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { type Art, ArtCache, ArtUnavailable } from './art-cache.js'
 
@@ -85,5 +88,41 @@ describe('ArtCache', () => {
     void cache.get('zone', '/a').catch(() => undefined)
     await tick()
     expect(speaker.asked).toEqual(['/a', '/b', '/c', '/a'])
+  })
+
+  it('fetches what someone is waiting for before what it’s fetching ahead', async () => {
+    const speaker = slowSpeaker()
+    const cache = new ArtCache(speaker.driver, { perSpeaker: 1, waitMs: 1000 })
+    cache.warm(['/a', '/b', '/c'].map((path) => ({ zoneId: 'zone', path })))
+    await tick()
+    const wanted = cache.get('zone', '/c')
+    speaker.answer('/a')
+    await tick()
+    await tick()
+    expect(speaker.asked).toEqual(['/a', '/c'])
+    speaker.answer('/c')
+    await expect(wanted).resolves.toBeDefined()
+  })
+
+  it('keeps art on disk, so a restart doesn’t ask the speaker again', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slipmat-art-'))
+    try {
+      const speaker = slowSpeaker()
+      const first = new ArtCache(speaker.driver, { dir })
+      const got = first.get('zone', '/a')
+      // Looked for on disk first, then asked of the speaker.
+      while (!speaker.asked.includes('/a')) await tick()
+      speaker.answer('/a', { body: new Uint8Array([1, 2, 3]).buffer, contentType: 'image/png' })
+      await got
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      const again = slowSpeaker()
+      const art = await new ArtCache(again.driver, { dir }).get('other-zone', '/a')
+      expect(art.contentType).toBe('image/png')
+      expect([...new Uint8Array(art.body)]).toEqual([1, 2, 3])
+      expect(again.asked).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
