@@ -136,7 +136,15 @@ export async function buildServer({
   const art = new ArtCache(driver, {
     dir: config.dataDir === ':memory:' ? undefined : join(config.dataDir, 'art'),
   })
-  await registerPlaybackRoutes(app, { driver, store, art })
+  // Art asked for while a party's on may be a library song Apple has a copy of.
+  let wantArt = (_path: string) => {}
+  const artForPages = {
+    get: (zoneId: string, path: string) => {
+      wantArt(path)
+      return art.get(zoneId, path)
+    },
+  }
+  await registerPlaybackRoutes(app, { driver, store, art: artForPages })
 
   const appleMusic = new AppleMusicAccount({ driver, settings })
   appleMusic.start()
@@ -170,6 +178,7 @@ export async function buildServer({
   app.addHook('onClose', async () => party.stop())
   // Guests scroll through what's coming up; have its art ready before they do.
   party.on('change', () => art.warm(party.artComingUp()))
+  wantArt = (path) => party.artWanted(path)
 
   const engine = new ActivationEngine({
     db,
@@ -387,7 +396,7 @@ export async function buildServer({
   const guest = await buildGuestServer({
     party,
     catalog: partyCatalog,
-    art,
+    art: artForPages,
     logger,
     publicUrl,
     instance: publicAccess.instance,

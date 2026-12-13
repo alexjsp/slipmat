@@ -124,6 +124,8 @@ export class PartyEngine {
   private lockTimer: NodeJS.Timeout | undefined
   private artSearchTimer: NodeJS.Timeout | undefined
   private searchingArtwork = false
+  /** Entries someone's looking at without art yet: looked up before the rest. */
+  private readonly artWantedFirst = new Set<string>()
   private lastLocked: string | null = null
   private readonly onStoreChange = () => this.observe()
 
@@ -703,20 +705,37 @@ export class PartyEngine {
     }
   }
 
+  /**
+   * Someone's waiting on the speaker for this art. If it's a library song
+   * Apple hasn't been asked about yet, ask about it next.
+   */
+  artWanted(path: string) {
+    const record = this.record
+    if (!record) return
+    const wanted = `/api/art?zone=${encodeURIComponent(record.groupId)}&path=${encodeURIComponent(path)}`
+    const entry = record.entries.find(
+      (candidate) => candidate.appleArtUrl === undefined && this.artUrl(candidate) === wanted,
+    )
+    if (entry) this.artWantedFirst.add(entry.id)
+  }
+
   private async searchArtwork() {
     const record = this.record
     const search = this.deps.catalog?.search
     if (!record || !search || this.searchingArtwork) return
+    const searchable = (entry: PartyEntry) =>
+      entry.appleArtUrl === undefined &&
+      !entry.addedBy &&
+      !catalogueIdOf(entry.uri) &&
+      !!entry.title &&
+      !!entry.artist
     const current = record.entries.find((entry) => entry.id === record.currentId)
-    const next = [...(current ? [current] : []), ...this.upcomingOrder()].find(
-      (entry) =>
-        entry.appleArtUrl === undefined &&
-        !entry.addedBy &&
-        !catalogueIdOf(entry.uri) &&
-        entry.title &&
-        entry.artist,
-    )
+    const inOrder = [...(current ? [current] : []), ...this.upcomingOrder()]
+    const wantedFirst = inOrder.filter((entry) => this.artWantedFirst.has(entry.id))
+    const next = [...wantedFirst, ...inOrder].find(searchable)
+    for (const entry of wantedFirst) if (!searchable(entry)) this.artWantedFirst.delete(entry.id)
     if (!next) return
+    this.artWantedFirst.delete(next.id)
     this.searchingArtwork = true
     try {
       const songs = await search.call(this.deps.catalog, searchTermFor(next.title!, next.artist!))

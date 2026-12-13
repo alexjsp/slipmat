@@ -414,6 +414,44 @@ describe('PartyEngine', () => {
     expect(art.get('Song 3') ?? '').not.toMatch(/apple/)
   })
 
+  it('looks up the library songs someone is waiting on before the rest', async () => {
+    engine.stop()
+    for (const item of await driver.getQueue(KITCHEN)) {
+      const n = item.uri?.match(/song%3a(\d+)/)?.[1]
+      item.uri = `x-sonos-http:librarytrack%3ai.lib${n}.mp4?sid=204&flags=8232&sn=2`
+      item.artist = 'The Band'
+      item.artUrl = `http://10.0.0.5:1400/getaa?s=1&u=lib${n}`
+    }
+    saved.clear()
+    const searched: string[] = []
+    engine = new PartyEngine({
+      driver,
+      store,
+      settings: { get: (key) => saved.get(key), set: (key, value) => saved.set(key, value) },
+      blocklist: () => blocklist,
+      logger,
+      debounceMs: 0,
+      maxWaitMs: 0,
+      pollMs: 60_000,
+      artSearchMs: 60_000,
+      catalog: {
+        songsById: async () => new Map(),
+        search: async (term) => {
+          searched.push(term)
+          return []
+        },
+      },
+    })
+    engine.start()
+    engine.begin(preset(), KITCHEN)
+    engine.queueFilled('party-preset')
+    await engine.idle()
+
+    engine.artWanted('/getaa?s=1&u=lib5')
+    await (engine as unknown as { searchArtwork(): Promise<void> }).searchArtwork()
+    expect(searched).toEqual(['song 5 the band'])
+  })
+
   it('tells a library song’s catalogue match by its title and artist', () => {
     const ours = { title: 'September', artist: 'Earth, Wind & Fire' }
     expect(sameSong(ours, { title: 'September', artist: 'Earth, Wind & Fire' })).toBe(true)

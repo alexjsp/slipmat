@@ -2,8 +2,11 @@ import { Music } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 
-/** Art the speaker is slow to find comes later; ask again a few times. */
-const RETRIES = 4
+/**
+ * Art the speaker is slow to find comes later (Slipmat keeps fetching it), so
+ * ask again for a couple of minutes, less often as it goes.
+ */
+const RETRIES = 10
 
 /** Album art, or a quiet placeholder when there isn't any (or it fails to load). */
 export function TrackArt({ src, className }: { src: string | null; className?: string }) {
@@ -15,7 +18,7 @@ export function TrackArt({ src, className }: { src: string | null; className?: s
     if (!current.failed || current.attempt >= RETRIES) return
     const timer = setTimeout(
       () => setRetry({ src: current.src, attempt: current.attempt + 1, failed: false }),
-      2000 * (current.attempt + 1),
+      Math.min(2000 * (current.attempt + 1), 15_000),
     )
     return () => clearTimeout(timer)
   }, [current.src, current.failed, current.attempt])
