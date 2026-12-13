@@ -326,10 +326,12 @@ private struct ProgressScrubber: View {
   @State private var dragValue: Double?
 
   var body: some View {
-    // Tick when the displayed second changes rather than on a timer of our own, or the clock
-    // drifts against the track and seconds come out long and short.
-    TimelineView(.periodic(from: secondBoundary, by: 1)) { context in
-      let position = dragValue ?? (group.position(at: context.date) ?? 0)
+    // Six ticks a second keep the bar moving smoothly, lined up so one lands just after each
+    // whole second of the track and the time changes on the beat rather than up to a tick late.
+    TimelineView(.periodic(from: secondBoundary, by: 1.0 / 6)) { _ in
+      // Not the timeline's date: when a poll redraws the view, that's the next tick, still to
+      // come, and the time would change early.
+      let position = dragValue ?? (group.position(at: .now) ?? 0)
       VStack(spacing: 6) {
         GlassSlider(
           value: Binding(
