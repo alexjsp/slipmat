@@ -48,6 +48,11 @@ export function putJson<T>(path: string, body: unknown): Promise<T> {
   return request('PUT', path, body) as Promise<T>
 }
 
+/** A POST that fails loudly, for the same reasons as `getJson`. */
+export function postJson<T>(path: string, body?: unknown): Promise<T> {
+  return request('POST', path, body) as Promise<T>
+}
+
 /** Unpair a device; its token stops working at once. */
 export function revokeDevice(id: string): Promise<unknown> {
   return request('DELETE', `/api/devices/${encodeURIComponent(id)}`)

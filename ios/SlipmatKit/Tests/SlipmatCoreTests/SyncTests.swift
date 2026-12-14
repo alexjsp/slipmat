@@ -41,6 +41,34 @@ private struct Device {
     #expect(!tablet.store.hasPendingChanges)
   }
 
+  @Test func carriesPartySettingsBothWays() async throws {
+    let directory = temporaryDirectory()
+    let phone = Device(server: server, clock: clock, directory: directory)
+    let tablet = Device(server: server, clock: clock)
+    var preset = makePreset(id: "a", name: "Saturday")
+    preset.partyMode = true
+    preset.partyHideExplicit = true
+    phone.store.save(preset)
+    try await phone.sync()
+    #expect(server.preset("a")?.partyMode == true)
+    #expect(server.preset("a")?.partyHideExplicit == true)
+
+    try await tablet.sync()
+    #expect(tablet.store.preset(id: "a")?.partyMode == true)
+    #expect(tablet.store.preset(id: "a")?.partyHideExplicit == true)
+
+    // Turned off on the web, it turns off here too.
+    clock.advance(10)
+    var edited = try #require(server.preset("a"))
+    edited.partyMode = false
+    edited.updatedAt = clock.now
+    server.edit(edited)
+    try await phone.sync()
+    #expect(phone.store.preset(id: "a")?.partyMode == false)
+    #expect(phone.store.preset(id: "a")?.partyHideExplicit == true)
+    #expect(PresetStore(directory: directory).preset(id: "a")?.partyMode == false)
+  }
+
   @Test func aNewerLocalEditBeatsTheServer() async throws {
     let phone = Device(server: server, clock: clock)
     server.edit(makePreset(id: "a", name: "Server", updatedAt: clock.now))

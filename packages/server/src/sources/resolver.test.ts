@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createLogger } from '../logger.js'
+import { AppleMusicAccount } from '../sonos/apple-music.js'
 import { decodeEntities } from '../sonos/didl.js'
 import type { DriverBrowseItem } from '../sonos/driver.js'
 import { FakeSonosDriver } from '../sonos/fake-driver.js'
@@ -20,6 +21,14 @@ function track(uri: string, title: string): DriverBrowseItem {
   }
 }
 
+function memorySettings() {
+  const values = new Map<string, string>()
+  return {
+    get: (key: string) => values.get(key),
+    set: (key: string, v: string) => values.set(key, v),
+  }
+}
+
 // Everything here runs against the fake household.
 describe('SourceResolver', () => {
   let driver: FakeSonosDriver
@@ -31,6 +40,39 @@ describe('SourceResolver', () => {
 
   const resolver = (allowExpansion: boolean) =>
     new SourceResolver({ driver, logger, allowScratchQueueExpansion: allowExpansion })
+
+  it('builds a pasted Apple Music song with the account serial Sonos needs', async () => {
+    driver.setPlaying(
+      'RINCON_KITCHEN01400',
+      'x-rincon-queue:RINCON_KITCHEN01400#0',
+      'x-sonos-http:song%3a1.mp4?sid=204&flags=8232&sn=3',
+    )
+    const appleMusic = new AppleMusicAccount({ driver, settings: memorySettings() })
+    appleMusic.start()
+
+    const result = await new SourceResolver({ driver, logger, appleMusic }).resolve({
+      kind: 'service_url',
+      ref: 'https://music.apple.com/gb/song/1441164589',
+    })
+
+    expect(result.mode).toBe('tracks')
+    expect(result.tracks[0]?.uri).toBe('x-sonos-http:song%3a1441164589.mp4?sid=204&flags=8232&sn=3')
+    expect(decodeEntities(result.tracks[0]?.metadata ?? '')).toContain(
+      'SA_RINCON52231_X_#Svc52231-0-Token',
+    )
+    // A single song never borrows a speaker.
+    expect(driver.calls.some((call) => call.method === 'addUrisToQueue')).toBe(false)
+  })
+
+  it('says how to fix it when the Apple Music account isn’t known yet', async () => {
+    const appleMusic = new AppleMusicAccount({ driver, settings: memorySettings() })
+    await expect(
+      new SourceResolver({ driver, logger, appleMusic }).resolve({
+        kind: 'service_url',
+        ref: 'https://music.apple.com/gb/song/1441164589',
+      }),
+    ).rejects.toThrow(/Play anything from Apple Music/)
+  })
 
   it('resolves a Sonos playlist by browsing it directly', async () => {
     driver.setBrowseResult('SQ:3', [

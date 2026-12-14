@@ -1,6 +1,7 @@
 import type { ResolutionMode, SourceKind } from '@slipmat/shared'
 import { MetaDataHelper } from '@svrooij/sonos'
 import type { Logger } from '../logger.js'
+import { type AppleMusicAccount, appleSong } from '../sonos/apple-music.js'
 import { buildTrackMetadata, extractCdudn } from '../sonos/didl.js'
 import type { DriverBrowseItem, SonosDriver } from '../sonos/driver.js'
 import { isRadioStream } from '../sonos/uris.js'
@@ -101,6 +102,8 @@ export type SourceResolverOptions = {
    * the operator having deliberately enabled it.
    */
   allowScratchQueueExpansion?: boolean
+  /** Knows the account serial an Apple Music song's URI must carry. */
+  appleMusic?: AppleMusicAccount
 }
 
 export class SourceResolver {
@@ -108,8 +111,10 @@ export class SourceResolver {
   private readonly logger: Logger
   private readonly utilityZoneId: string | undefined
   private readonly allowExpansion: boolean
+  private readonly appleMusic: AppleMusicAccount | undefined
 
   constructor(options: SourceResolverOptions) {
+    this.appleMusic = options.appleMusic
     this.driver = options.driver
     this.logger = options.logger.child({ component: 'resolver' })
     this.utilityZoneId = options.utilityZoneId
@@ -210,6 +215,9 @@ export class SourceResolver {
     options: ResolveOptions = {},
   ): Promise<ResolvedSource> {
     const ref = parseServiceUrl(source.ref)
+    if (ref.service === 'apple' && ref.kind === 'track') {
+      return this.appleMusicSong(ref.id, source.label ?? 'Apple Music track')
+    }
     const guessed = MetaDataHelper.GuessTrack(ref.uri)
 
     if (!guessed?.TrackUri) {
@@ -233,6 +241,23 @@ export class SourceResolver {
       serviceDisplayName(ref.service),
       options,
     )
+  }
+
+  /**
+   * A song pasted from Apple Music.
+   *
+   * The library's guess leaves out the account serial and flags, and Sonos
+   * refuses a song URI without them ("Invalid args"), so it's built here.
+   */
+  private async appleMusicSong(id: string, label: string): Promise<ResolvedSource> {
+    const serial = await this.appleMusic?.serial()
+    if (!serial) {
+      throw new Error(
+        'Slipmat hasn’t seen your Apple Music account on Sonos yet. Play anything from Apple Music in the Sonos app once, then try again.',
+      )
+    }
+    const { uri, metadata } = appleSong({ appleMusicId: id }, serial)
+    return this.singleUri(uri, metadata, label)
   }
 
   private singleUri(uri: string, metadata: string | null, label: string): ResolvedSource {

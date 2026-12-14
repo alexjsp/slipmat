@@ -175,11 +175,20 @@ export function createDemoHousehold(): FakeSonosDriver {
       artUrl: artFor(track.album),
       durationSeconds: 244,
     }
+    // A real queue behind it, second song playing, so anything that works on
+    // the queue (its view, starting a party on it) has something to work on.
+    await fake.addUrisToQueue(
+      KITCHEN,
+      first!.tracks.map((_, index) => ({
+        uri: trackItem(first!.id, index, first!.tracks[index]!).uri!,
+      })),
+    )
     fake.setNowPlaying(KITCHEN, {
       transportUri: `x-rincon-queue:${KITCHEN}#0`,
       track: nowPlaying,
       positionSeconds: 94,
     })
+    fake.reportQueueTrackNumber(KITCHEN, 2)
     fake.setNowPlaying(OFFICE, {
       transportUri: 'x-sonosapi-stream:s1000?sid=254&flags=8224&sn=0',
       track: {

@@ -12,7 +12,16 @@ struct RootView: View {
     @Bindable var model = model
     TabView(selection: $tab) {
       Tab("Now Playing", systemImage: "play.circle.fill", value: .nowPlaying) {
-        NowPlayingView()
+        ZStack {
+          if model.showsParty {
+            PartyScreen().transition(.opacity)
+              // A guest from a link is here for the party, and nothing else in the app is theirs.
+              .toolbarVisibility(model.party.link != nil ? .hidden : .automatic, for: .tabBar)
+          } else {
+            NowPlayingView().transition(.opacity)
+          }
+        }
+        .animation(.easeInOut(duration: 0.3), value: model.showsParty)
       }
       Tab("Presets", systemImage: "square.grid.2x2.fill", value: .presets) {
         PresetsView()
@@ -28,6 +37,18 @@ struct RootView: View {
     // Player sheets are dark like Now Playing, which they usually sit over.
     .sheet(isPresented: $model.showRoomPicker) { RoomsSheet().preferredColorScheme(.dark) }
     .overlay(alignment: .top) { ToastView().padding(.top, 56) }
+    // Paired, the party comes from the paired server with host rights; unpaired, from whatever
+    // server Bonjour finds.
+    .onChange(of: model.server.pairedEndpoint) { model.party.restart() }
+    .onOpenURL { url in
+      tab = .nowPlaying
+      model.openPartyLink(url)
+    }
+    .onChange(of: model.party.party?.id) { _, id in
+      // A guest who just walked into a party goes straight to it, unless they're busy in
+      // Settings (pairing, say).
+      if id != nil, !model.server.isPaired, model.showsParty, tab != .settings { tab = .nowPlaying }
+    }
   }
 }
 

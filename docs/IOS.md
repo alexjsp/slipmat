@@ -140,6 +140,21 @@ local music library.
   automatic signing can register `com.homegrownsoftware.slipmat`, the `.controls` extension and
   the App Group. Then enable the MusicKit App Service on that App ID in the developer portal.
 
+## Apple TV
+
+`ios/SlipmatTV` is a tvOS app that only ever shows, never controls: the party when one is on
+(its QR code, what's playing and the vote order), otherwise what a room is playing with the next
+few songs in its queue. It follows the speakers itself over Bonjour, read only, and the party
+through `PartySession`. On the home network the server lets it see the party without pairing;
+paired (Select on the remote opens settings), it's the host. Settings also pick the room to show
+whenever it plays; otherwise any playing room shows.
+
+Against burn-in, the whole picture drifts a few points every 30 seconds and its two halves swap
+sides every 3 minutes. With no party and nothing playing it lets the Apple TV sleep.
+
+`just tv-run` launches it in the tvOS simulator against the fake household (`-noParty` for the
+room screen, `-fastBurnIn` to watch the swap).
+
 ## Out of scope for now
 
 Widgets, Live Activity, triggers in the app, time zone sync, an iOS CI job.

@@ -57,7 +57,8 @@ COPY --from=build --chown=slipmat:slipmat /app/packages/web/dist ./public
 # runs.
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/slipmat-entrypoint
 VOLUME ["/data"]
-EXPOSE 5544
+# The UI and API, and the guest-only party port.
+EXPOSE 5544 5545
 
 # No curl in the image; use node's own fetch.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

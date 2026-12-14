@@ -49,15 +49,15 @@ struct VolumePanel: View {
           title: "Group", volume: group.volume, muted: group.muted,
           isLive: live == .group,
           makeLive: { withAnimation(.snappy) { live = .group } },
-          toggleMute: model.toggleGroupMute,
-          setVolume: model.setGroupVolume,
+          toggleMute: { model.toggleGroupMute(group) },
+          setVolume: { model.setGroupVolume($0, in: group) },
           barSpace: space)
       } else {
         // One room: its volume is the group's, and it's always the live row.
         VolumeRow(
           title: zones.first?.name ?? "Volume", volume: group.volume, muted: group.muted,
-          isLive: true, makeLive: {}, toggleMute: model.toggleGroupMute,
-          setVolume: model.setGroupVolume, barSpace: space)
+          isLive: true, makeLive: {}, toggleMute: { model.toggleGroupMute(group) },
+          setVolume: { model.setGroupVolume($0, in: group) }, barSpace: space)
       }
     }
   }

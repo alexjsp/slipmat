@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Build the Apple TV app for the simulator and launch it against the fake household. It only ever
+# reads, so a Slipmat server it finds on the network is safe to show. Pass a simulator name;
+# defaults to "Apple TV 4K (4th generation) (at 1080p)". Extra arguments go to the app:
+# -noParty shows the room screen, -fastBurnIn swaps sides every 12 seconds.
+set -euo pipefail
+device="${1:-Apple TV 4K (4th generation) (at 1080p)}"
+shift || true
+root="$(cd "$(dirname "$0")/.." && pwd)"
+xcodebuild -project "$root/ios/Slipmat.xcodeproj" -scheme SlipmatTV \
+  -destination "platform=tvOS Simulator,name=$device" build -quiet
+app="$(xcodebuild -project "$root/ios/Slipmat.xcodeproj" -scheme SlipmatTV \
+  -destination "platform=tvOS Simulator,name=$device" -showBuildSettings 2>/dev/null \
+  | awk -F' = ' '/ CODESIGNING_FOLDER_PATH /{print $2; exit}')"
+xcrun simctl boot "$device" 2>/dev/null || true
+open -a Simulator
+xcrun simctl install "$device" "$app"
+SIMCTL_CHILD_SLIPMAT_FAKE_SONOS=1 xcrun simctl launch --terminate-running-process "$device" \
+  com.homegrownsoftware.slipmat.tv "$@"

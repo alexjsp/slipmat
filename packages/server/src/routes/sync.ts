@@ -116,9 +116,14 @@ export async function registerSyncRoutes(
         ...(existing?.zones.map((zone) => [zone.zoneId, zone.zoneName] as const) ?? []),
         ...driver.snapshot().zones.map((zone) => [zone.id, zone.name] as const),
       ])
+      const sentParty =
+        typeof request.body === 'object' && request.body !== null && 'partyMode' in request.body
       const preset = repo.put(id, body, zoneNames, {
         position: body.position,
         updatedAt: new Date(incoming).toISOString(),
+        ...(sentParty
+          ? { party: { partyMode: body.partyMode, partyHideExplicit: body.partyHideExplicit } }
+          : {}),
       })
       onPresetsChanged?.()
       void warmSources(cache, preset, repo.rulesFor(id))

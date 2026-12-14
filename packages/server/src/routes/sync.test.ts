@@ -125,6 +125,8 @@ describe('sync routes', () => {
         crossfade: false,
         shrink: null,
         homekitEnabled: false,
+        partyMode: false,
+        partyHideExplicit: false,
         webhookToken: expect.stringMatching(/^[A-Za-z0-9_-]{20,}$/),
         position: 3,
         createdAt: expect.any(String),
@@ -254,6 +256,20 @@ describe('sync routes', () => {
         homekitEnabled: true,
         webhookToken: preset.webhookToken,
       })
+    })
+
+    it('takes party mode from a device that sends it, and keeps it from one that does not', async () => {
+      const preset = await createOnWeb()
+      const on = await push(
+        preset.id,
+        pushed('2099-01-01T00:00:00.000Z', { partyMode: true, partyHideExplicit: true }),
+      )
+      expect(on.json().preset).toMatchObject({ partyMode: true, partyHideExplicit: true })
+
+      // An app from before party mode knows nothing of the fields.
+      const older = await push(preset.id, pushed('2099-01-02T00:00:00.000Z'))
+      expect(older.json().applied).toBe(true)
+      expect(older.json().preset).toMatchObject({ partyMode: true, partyHideExplicit: true })
     })
 
     it('refuses a preset with nothing to play, as the editor does', async () => {

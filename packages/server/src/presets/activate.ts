@@ -108,6 +108,20 @@ export type ActivationDeps = {
   skipSettleMs?: number
   /** Gap between background queue commands. Zero in tests; real time in life. */
   queueGapMs?: number
+  /** Told when a preset takes over speakers, and when one has started playing its queue. */
+  listener?: ActivationListener
+}
+
+export type ActivationListener = {
+  /** Before anything changes on `zoneIds`: whatever ran there is being replaced. */
+  replacing(presetId: string, zoneIds: string[]): void
+  /** The preset's queue is playing on `coordinatorZoneId`, though it may still be filling. */
+  queueStarted(preset: Preset, coordinatorZoneId: string): void
+  /**
+   * Nothing more will be added or removed by the activation, successfully or
+   * not. Until then the queue's positions are the activation's to use.
+   */
+  queueFilled(presetId: string): void
 }
 
 export class ActivationEngine {
@@ -281,7 +295,9 @@ export class ActivationEngine {
     const volumeByZone = new Map(effective.zoneVolumes.map((zone) => [zone.zoneId, zone.volume]))
     const flags = {
       shuffle: effective.shuffle,
-      repeatAll: effective.repeatAll,
+      // A party never runs out: once everything has played, it comes round
+      // again (in vote order, which the party engine sees to).
+      repeatAll: preset.partyMode || effective.repeatAll,
       crossfade: effective.crossfade,
       pauseOthers: effective.pauseOthers,
     }
@@ -317,6 +333,10 @@ export class ActivationEngine {
     this.invalidateOverlapping(
       members.map((zone) => zone.zoneId),
       preset.id,
+    )
+    this.deps.listener?.replacing(
+      preset.id,
+      members.map((zone) => zone.zoneId),
     )
 
     if (flags.pauseOthers) {
@@ -392,7 +412,10 @@ export class ActivationEngine {
     took('enqueueHead')
 
     await speakerWork(async () => {
-      await this.deps.driver.setPlayMode(coordinator.zoneId, playModeFor(flags))
+      await this.deps.driver.setPlayMode(
+        coordinator.zoneId,
+        playModeFor({ ...flags, party: preset.partyMode }),
+      )
       await this.deps.driver.setTransportToQueue(coordinator.zoneId)
     })
     // Otherwise every activation opens on the same song: Sonos always begins at
@@ -440,7 +463,11 @@ export class ActivationEngine {
       dedupe: preset.dedupe,
       shuffle: flags.shuffle,
       repeatAll: flags.repeatAll,
-    }).catch((err) => this.logger.warn({ err, presetId: preset.id }, 'failed to fill queue'))
+      party: preset.partyMode,
+    })
+      .catch((err) => this.logger.warn({ err, presetId: preset.id }, 'failed to fill queue'))
+      .finally(() => this.deps.listener?.queueFilled(preset.id))
+    this.deps.listener?.queueStarted(preset, coordinator.zoneId)
 
     this.deps.store.refresh()
     return { activationId, noop: false, warnings }
@@ -897,7 +924,7 @@ export class ActivationEngine {
     activationId: string,
     zoneId: string,
     sources: EnqueueableSource[],
-    options: { dedupe: boolean; shuffle: boolean; repeatAll: boolean },
+    options: { dedupe: boolean; shuffle: boolean; repeatAll: boolean; party: boolean },
   ): Promise<void> {
     // Let the grouping finish before adding anything else. The remaining
     // sources are large container enqueues, and stacking them on top of a
@@ -1179,7 +1206,14 @@ type EnqueueableSource = {
  * baked into queue order. `SHUFFLE` means shuffle *and* repeat-all, which is
  * why the no-repeat variant is a separate mode rather than a second flag.
  */
-function playModeFor(flags: { shuffle: boolean; repeatAll: boolean }): DriverPlayMode {
+function playModeFor(flags: {
+  shuffle: boolean
+  repeatAll: boolean
+  party?: boolean
+}): DriverPlayMode {
+  // A party's order is the vote order, so Sonos must play the queue as it
+  // stands; the party engine does its own shuffling.
+  if (flags.party) return 'REPEAT_ALL'
   if (flags.shuffle) return flags.repeatAll ? 'SHUFFLE' : 'SHUFFLE_NOREPEAT'
   return flags.repeatAll ? 'REPEAT_ALL' : 'NORMAL'
 }

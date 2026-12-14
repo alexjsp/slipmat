@@ -44,6 +44,46 @@ or Home Assistant switch that also shows whether it's playing.
 - **Wind down**: start in every room, then carry on in just a few.
 - Optional crossfade, repeat, and pausing the rest of the house.
 
+## Party mode
+
+Turn on **Party Mode** for a preset and, while it plays, anyone on your Wi-Fi can open `/party` on
+their phone (or the iOS app) and vote on what plays next. No login or app needed.
+
+- **Vote by tapping**: songs with the most votes play first; ties go to whichever got there first.
+  Tap again to take a vote back.
+- **Add songs**: guests search Apple Music and add a song with their vote. A song that's already
+  coming up just gets the vote. The blocklist applies, and explicit songs can be hidden per preset.
+- **The speaker follows along**: Slipmat reorders the real Sonos queue a couple of seconds after the
+  voting settles, and fixes the next song in the last few seconds of the current one. Played songs
+  go to the back, and the party loops until you end it.
+- **Only the host controls it**: playback, removing songs and ending the party need you signed in
+  (or a paired iOS app). Without `SLIPMAT_PASSWORD` set, every guest gets those controls too.
+- **Invite**: a QR code and link from the party view, and a full-screen `/party/tv` page to leave on
+  a TV or tablet.
+
+Set `SLIPMAT_STOREFRONT` to your Apple Music country so guests search the right catalogue.
+
+### Guests outside your home
+
+Guests on mobile data, or on a guest network that can't see your server, can join too, through a
+second, guest-only port (`5545`). That port serves the party and nothing else: everyone who comes
+in through it is a guest, every request needs the current party's invite link, and the link stops
+working when the party ends or you make a new one. Put that port, and only that one, on the
+internet, and invites use the public link automatically. Settings shows the address in use and
+checks that it works.
+
+- **Tailscale Funnel, with Docker Compose**: uncomment the `tailscale` service in
+  [`compose.yml`](compose.yml) and add an auth key. Guests get a `https://slipmat.<tailnet>.ts.net`
+  link and need nothing installed. Slipmat finds the address itself.
+- **Tailscale, on Unraid**: with the Tailscale plugin installed, add a path to the container mapping
+  `/var/run/tailscale` to `/var/run/tailscale` (read-only), so Slipmat can find the address, and run
+  `tailscale funnel --bg 5545` on the server once. (Unraid's *Use Tailscale* switch for containers
+  doesn't work with the host networking Slipmat needs.)
+- **Your own tunnel or reverse proxy** (Cloudflare Tunnel, Caddy, nginx, …): point it at port
+  `5545`, and set `SLIPMAT_PUBLIC_URL` (or the address in Settings) to where it's reachable.
+
+Never expose port `5544` this way: that's the whole of Slipmat, including the host's controls.
+
 ## Sources and integrations
 
 <img src="docs/images/sources.png" alt="Pasting a streaming link as a source, and the settings page">
@@ -120,7 +160,10 @@ See [`.env.example`](.env.example) for the full list. The ones that matter:
 | `SLIPMAT_PASSWORD` | — | **Optional.** Setting it turns authentication on; unset means no login. |
 | `SLIPMAT_SESSION_SECRET` | generated | Signs login sessions. Generated and stored on first run if unset. |
 | `SLIPMAT_PORT` | `5544` | |
+| `SLIPMAT_GUEST_PORT` | `5545` | The guest-only party port, for a tunnel to put on the internet. See [Guests outside your home](#guests-outside-your-home). |
+| `SLIPMAT_PUBLIC_URL` | — | Where the guest port is reachable from outside, for invite links. Not needed with Tailscale Funnel, which is detected. |
 | `SLIPMAT_SEED_IP` | — | Discovery fallback. |
+| `SLIPMAT_STOREFRONT` | `us` | Apple Music country (`gb`, `us`, …) that party guests search. |
 | `SLIPMAT_BONJOUR` | `1` | Advertises `_slipmat._tcp` over mDNS so the iOS app finds the server. `0` turns it off. |
 | `SLIPMAT_HOMEKIT` | `0` | Set to `1` to enable the embedded HomeKit bridge. |
 | `SLIPMAT_HOMEKIT_PIN` | generated | Pairing code. Generated on first run if unset, and shown in Settings. |

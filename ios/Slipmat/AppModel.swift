@@ -10,6 +10,8 @@ final class AppModel {
   let household: any SonosHousehold
   let store: PresetStore
   let server: ServerConnection
+  /// The party on the paired server, or, unpaired, on any Slipmat server Bonjour finds.
+  let party: PartySession
   let activator: PresetActivator
   private let lastGroup: LastGroupMemory
   private let playNextQueue = PlayNextQueue()
@@ -28,10 +30,14 @@ final class AppModel {
   private(set) var showingRememberedState = false
   private var snapshotTask: Task<Void, Never>?
 
-  init(household: any SonosHousehold, store: PresetStore, server: ServerConnection) {
+  init(
+    household: any SonosHousehold, store: PresetStore, server: ServerConnection,
+    party: PartySession
+  ) {
     self.household = household
     self.store = store
     self.server = server
+    self.party = party
     self.activator = PresetActivator(household: household)
     self.lastGroup = LastGroupMemory(defaults: AppGroup.defaults)
     self.snapshot = household.currentSnapshot
@@ -53,7 +59,8 @@ final class AppModel {
       store: store, defaults: AppGroup.defaults, keychainService: AppGroup.keychainService,
       keychainAccessGroup: AppGroup.usesFakeHousehold ? nil : AppGroup.keychainAccessGroup,
       deviceName: DeviceName.current)
-    return AppModel(household: household, store: store, server: server)
+    let party = PartySession(connection: server, defaults: AppGroup.defaults)
+    return AppModel(household: household, store: store, server: server, party: party)
   }
 
   // MARK: Lifecycle
@@ -82,6 +89,7 @@ final class AppModel {
       self.chooseDefaultGroupIfNeeded()
     }
     server.start()
+    party.start()
   }
 
   func enteredBackground() {
@@ -95,6 +103,7 @@ final class AppModel {
       await household.suspend()
     }
     server.suspend()
+    party.suspend()
   }
 
   private func observeHousehold() {
@@ -211,10 +220,89 @@ final class AppModel {
     lastGroup.remember(group.coordinatorZoneID)
   }
 
+  // MARK: Party
+
+  /// The party the person closed, so it stays closed until they open it again.
+  private var closedPartyID: String?
+  /// The party the person opened from Now Playing, whichever room was showing.
+  private var openedPartyID: String?
+
+  /// The party's group in this app's household, for the host's transport controls. Nil when the
+  /// app can't see it (another household, or speakers not found yet).
+  var partyGroup: SonosKit.Group? {
+    guard let party = party.party else { return nil }
+    return snapshot.group(containing: party.groupId)
+  }
+
+  /// The party takes over Now Playing: for a guest straight away, and for a paired host when
+  /// the party's room is the one showing, or when they ask for it.
+  var showsParty: Bool {
+    // A party opened from a link stays up, joining or ended, until the person leaves it.
+    if party.link != nil { return true }
+    guard let current = party.party, closedPartyID != current.id else { return false }
+    guard server.isPaired else { return true }
+    if openedPartyID == current.id { return true }
+    guard let selected = selectedGroup else { return false }
+    return selected.memberZoneIDs.contains(current.groupId)
+  }
+
+  func openParty() {
+    guard let current = party.party else { return }
+    closedPartyID = nil
+    openedPartyID = current.id
+    if let group = partyGroup { selectedZoneID = group.coordinatorZoneID }
+  }
+
+  /// A paired host can turn what a group is playing from its queue into a party, while none is on.
+  func canStartParty(on group: SonosKit.Group) -> Bool {
+    server.isPaired && party.party == nil && group.playbackKind == .queue
+      && group.currentTrack != nil
+  }
+
+  /// Starts a party on `group` through the server, without stopping the music, and shows it.
+  func startParty(on group: SonosKit.Group, hideExplicit: Bool, shuffle: Bool) async throws {
+    try await party.startParty(
+      groupID: group.coordinatorZoneID, hideExplicit: hideExplicit, shuffle: shuffle)
+    touched(group)
+    openParty()
+  }
+
+  func closeParty() {
+    closedPartyID = party.party?.id
+    openedPartyID = nil
+  }
+
+  /// An "Open in app" link from the web party page: join that party as a guest, wherever it is
+  /// and whatever this app is paired with. A link to the party already showing just shows it.
+  func openPartyLink(_ url: URL) {
+    guard let link = PartyLink(url: url) else {
+      if url.scheme?.lowercased() == "slipmat" {
+        toast = Toast(
+          message: "That party link doesn’t look right", systemImage: "link.badge.plus",
+          isError: true)
+      }
+      return
+    }
+    showRoomPicker = false
+    switch party.open(link) {
+    case .alreadyHere: openParty()
+    case .joining: closedPartyID = nil
+    }
+  }
+
+  /// Leave the party opened from a link, back to whatever the app showed before.
+  func leavePartyLink() {
+    party.leave()
+  }
+
   // MARK: Transport
 
   func togglePlayPause() {
     guard let group = selectedGroup else { return }
+    togglePlayPause(group)
+  }
+
+  func togglePlayPause(_ group: SonosKit.Group) {
     touched(group)
     perform(haptic: true) { [household] in
       if group.transportState.isActive {
@@ -227,6 +315,10 @@ final class AppModel {
 
   func next() {
     guard let group = selectedGroup else { return }
+    next(group)
+  }
+
+  func next(_ group: SonosKit.Group) {
     touched(group)
     showSkipAhead(from: group)
     Haptics.tap()
@@ -310,6 +402,10 @@ final class AppModel {
 
   func previous() {
     guard let group = selectedGroup else { return }
+    previous(group)
+  }
+
+  func previous(_ group: SonosKit.Group) {
     touched(group)
     pendingSkip = nil
     perform(haptic: true) { [household] in try await household.previous(group: group.id) }
@@ -357,6 +453,11 @@ final class AppModel {
 
   func setGroupVolume(_ volume: Int) {
     guard let group = selectedGroup else { return }
+    setGroupVolume(volume, in: group)
+  }
+
+  /// For a group that may not be the selected one, such as the party's.
+  func setGroupVolume(_ volume: Int, in group: SonosKit.Group) {
     touched(group)
     groupVolumeThrottle.submit { [household, weak self] in
       do { try await household.setGroupVolume(group: group.id, volume) } catch {
@@ -377,6 +478,10 @@ final class AppModel {
 
   func toggleGroupMute() {
     guard let group = selectedGroup else { return }
+    toggleGroupMute(group)
+  }
+
+  func toggleGroupMute(_ group: SonosKit.Group) {
     perform(haptic: true) { [household] in
       try await household.setGroupMute(group: group.id, !group.muted)
     }

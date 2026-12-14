@@ -16,6 +16,8 @@ export const presets = sqliteTable('presets', {
   shrinkAfterMinutes: integer('shrink_after_minutes'),
   shrinkKeepZoneIdsJson: text('shrink_keep_zone_ids_json'),
   homekitEnabled: integer('homekit_enabled', { mode: 'boolean' }).notNull().default(false),
+  partyMode: integer('party_mode', { mode: 'boolean' }).notNull().default(false),
+  partyHideExplicit: integer('party_hide_explicit', { mode: 'boolean' }).notNull().default(false),
   /** Secret in the webhook URL; regenerable from the editor. */
   webhookToken: text('webhook_token').notNull(),
   position: integer('position').notNull().default(0),

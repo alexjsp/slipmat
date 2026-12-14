@@ -5,8 +5,9 @@ import {
   seekRequestSchema,
   volumeRequestSchema,
 } from '@slipmat/shared'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { type ArtCache, serveArt } from '../sonos/art-cache.js'
 import type { SonosDriver } from '../sonos/driver.js'
 import { UnknownZoneError } from '../sonos/errors.js'
 import type { SystemStateStore } from '../state/store.js'
@@ -14,6 +15,12 @@ import type { SystemStateStore } from '../state/store.js'
 export type PlaybackRoutesDeps = {
   driver: SonosDriver
   store: SystemStateStore
+  art: Pick<ArtCache, 'get'>
+  /**
+   * May this request see this artwork? The route is open to party guests, who
+   * aren't signed in, so they get only the party's own.
+   */
+  mayShowArt?: (request: FastifyRequest, zone: string, path: string) => boolean
 }
 
 const zoneParamsSchema = z.object({ id: z.string().min(1) })
@@ -25,7 +32,7 @@ const artQuerySchema = z.object({
 
 export async function registerPlaybackRoutes(
   app: FastifyInstance,
-  { driver, store }: PlaybackRoutesDeps,
+  { driver, store, art, mayShowArt = () => true }: PlaybackRoutesDeps,
 ) {
   /**
    * Commands go straight to the driver, then we nudge the store. Sonos will
@@ -117,16 +124,9 @@ export async function registerPlaybackRoutes(
     if (!query.path.startsWith('/')) {
       return reply.status(400).send({ error: 'bad_request', message: 'path must be absolute' })
     }
-    try {
-      const art = await driver.fetchArt(query.zone, query.path)
-      return reply
-        .header('content-type', art.contentType)
-        .header('x-content-type-options', 'nosniff')
-        .header('cache-control', 'public, max-age=3600')
-        .send(Buffer.from(art.body))
-    } catch (err) {
-      request.log.debug({ err, ...query }, 'artwork fetch failed')
+    if (!mayShowArt(request, query.zone, query.path)) {
       return reply.status(404).send({ error: 'not_found', message: 'Artwork unavailable' })
     }
+    return serveArt(art, query.zone, query.path, reply)
   })
 }

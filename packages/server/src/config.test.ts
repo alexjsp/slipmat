@@ -31,6 +31,14 @@ describe('loadConfig', () => {
     expect(loadConfig({ SLIPMAT_BONJOUR: 'false' }).bonjour).toBe(false)
   })
 
+  it('takes a public address without its trailing slash, and only a web one', () => {
+    expect(loadConfig({}).publicUrl).toBeUndefined()
+    expect(loadConfig({ SLIPMAT_PUBLIC_URL: 'https://party.example.com/' }).publicUrl).toBe(
+      'https://party.example.com',
+    )
+    expect(() => loadConfig({ SLIPMAT_PUBLIC_URL: 'ftp://party.example.com' })).toThrow()
+  })
+
   it('reads an empty allowlist as no extra hosts', () => {
     expect(loadConfig({ SLIPMAT_ALLOWED_HOSTS: '' }).allowedHosts).toEqual([])
   })

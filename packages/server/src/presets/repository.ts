@@ -20,7 +20,12 @@ export type ResolvedSourceMeta = {
 }
 
 /** A preset's server-side bookkeeping when it is written from a paired device. */
-export type SyncedWrite = { position: number; updatedAt: string }
+export type SyncedWrite = {
+  position: number
+  updatedAt: string
+  /** Present only when the pushing device sent the party fields. */
+  party?: { partyMode: boolean; partyHideExplicit: boolean }
+}
 
 export type PresetTombstone = { id: string; deletedAt: string }
 
@@ -72,6 +77,8 @@ export class PresetRepository {
           shrinkAfterMinutes: input.shrink?.afterMinutes ?? null,
           shrinkKeepZoneIdsJson: input.shrink ? JSON.stringify(input.shrink.keepZoneIds) : null,
           homekitEnabled: input.homekitEnabled,
+          partyMode: input.partyMode,
+          partyHideExplicit: input.partyHideExplicit,
           webhookToken: newWebhookToken(),
           position: maxPosition,
           changeSeq: seq,
@@ -93,10 +100,13 @@ export class PresetRepository {
     id: string,
     input: PresetInput,
     zoneNames: Map<string, string>,
-    { position, updatedAt }: SyncedWrite,
+    { position, updatedAt, party }: SyncedWrite,
   ): Preset {
     const existing = this.get(id)
     const fields = {
+      // Only from a device that knows about party mode: an older app's push
+      // would otherwise switch it off every time it saved the preset.
+      ...(party ?? {}),
       name: input.name,
       icon: input.icon,
       color: input.color,
@@ -126,6 +136,8 @@ export class PresetRepository {
             id,
             ...fields,
             homekitEnabled: input.homekitEnabled,
+            partyMode: party?.partyMode ?? false,
+            partyHideExplicit: party?.partyHideExplicit ?? false,
             webhookToken: newWebhookToken(),
             changeSeq: seq,
           })
@@ -154,6 +166,8 @@ export class PresetRepository {
           shrinkAfterMinutes: input.shrink?.afterMinutes ?? null,
           shrinkKeepZoneIdsJson: input.shrink ? JSON.stringify(input.shrink.keepZoneIds) : null,
           homekitEnabled: input.homekitEnabled,
+          partyMode: input.partyMode,
+          partyHideExplicit: input.partyHideExplicit,
           updatedAt: new Date().toISOString(),
           changeSeq: seq,
         })
@@ -398,6 +412,8 @@ export class PresetRepository {
               keepZoneIds: JSON.parse(row.shrinkKeepZoneIdsJson ?? '[]') as string[],
             },
       homekitEnabled: row.homekitEnabled,
+      partyMode: row.partyMode,
+      partyHideExplicit: row.partyHideExplicit,
       webhookToken: row.webhookToken,
       position: row.position,
       createdAt: row.createdAt,

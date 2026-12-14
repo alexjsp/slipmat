@@ -39,6 +39,12 @@ export type DriverGroup = {
   currentTrackUri: string | null
   currentTrack: DriverTrack | null
   positionSeconds: number | null
+  /**
+   * 1-based queue position of the current track while playing from the queue.
+   * The track URI alone can't say which copy of a song that appears twice is
+   * playing.
+   */
+  queueTrackNumber: number | null
   volume: number
   muted: boolean
 }
@@ -196,6 +202,12 @@ export interface SonosDriver {
       timeoutMs?: number
     },
   ): Promise<void>
+  /**
+   * Move one track within the queue. `insertBefore` is a 1-based position in
+   * the queue as it stands before the move, so moving a track down to follow
+   * position 5 means inserting before 6.
+   */
+  moveQueueTrack(zoneId: string, from: number, insertBefore: number): Promise<void>
   /** Point the coordinator at its own queue. */
   setTransportToQueue(zoneId: string): Promise<void>
   /** Point the coordinator at a single URI — a radio stream, TV, or line-in. */

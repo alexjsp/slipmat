@@ -163,7 +163,7 @@ import Testing
        "sources":[{"id":"s1","kind":"sonos_playlist","ref":"SQ:1","label":"Calm","position":0}],
        "rules":[{"label":"Late","enabled":true,"condition":{"timeOfDay":{"from":"21:00","to":"05:00"}},"effect":{"volumeDelta":-5}}],
        "shuffle":false,"repeatAll":true,"dedupe":true,"pauseOthers":false,"crossfade":false,
-       "shrink":null,"homekitEnabled":true,"position":3,
+       "shrink":null,"homekitEnabled":true,"partyMode":true,"partyHideExplicit":true,"position":3,
        "createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-12-12T17:21:37.262Z"}
       """
     let preset = try JSONDecoder.slipmat.decode(Preset.self, from: Data(json.utf8))
@@ -171,6 +171,17 @@ import Testing
     #expect(preset.sources.map(\.ref) == ["SQ:1"])
     #expect(preset.rules.first?.effect.volumeDelta == -5)
     #expect(preset.homekitEnabled)
+    #expect(preset.partyMode && preset.partyHideExplicit)
+    #expect(preset.requiresServer)
     #expect(preset.updatedAt.slipmatISOString == "2026-12-12T17:21:37.262Z")
+  }
+
+  @Test func aPresetFromBeforePartiesIsNotOne() throws {
+    let json = """
+      {"id":"p1","name":"Bedtime","zones":[{"zoneId":"b","zoneName":"Bedroom","volume":12,"isCoordinator":true}]}
+      """
+    let preset = try JSONDecoder.slipmat.decode(Preset.self, from: Data(json.utf8))
+    #expect(!preset.partyMode && !preset.partyHideExplicit)
+    #expect(!preset.requiresServer)
   }
 }

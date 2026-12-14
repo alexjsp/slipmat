@@ -62,6 +62,10 @@ export const presetSchema = z.object({
   /** Drop back to fewer rooms after a while. Null leaves the group alone. */
   shrink: presetShrinkSchema.nullable(),
   homekitEnabled: z.boolean(),
+  /** Playing it starts a party: guests vote on the queue and add songs. */
+  partyMode: z.boolean(),
+  /** Leave explicit songs out of guest search during this preset's parties. */
+  partyHideExplicit: z.boolean(),
   webhookToken: z.string(),
   position: z.number().int().min(0),
   createdAt: z.string().datetime(),
@@ -108,6 +112,8 @@ export const presetInputSchema = z
     crossfade: z.boolean().default(false),
     shrink: presetShrinkSchema.nullable().default(null),
     homekitEnabled: z.boolean().default(false),
+    partyMode: z.boolean().default(false),
+    partyHideExplicit: z.boolean().default(false),
   })
   .superRefine((value, ctx) => {
     if (!value.shrink) return

@@ -1,7 +1,9 @@
 import type { Preset, PresetInput, Zone } from '@slipmat/shared'
 import { rulesGuaranteeASource } from '@slipmat/shared'
-import { Check, Copy, GripVertical, Plus, Trash2 } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Check, Copy, GripVertical, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { PublicAccessNotice } from '@/components/party/public-access-notice'
 import {
   type DraftRule,
   nextRuleKey,
@@ -46,6 +48,8 @@ function draftFrom(preset: Preset | null): Draft {
       crossfade: false,
       shrink: null,
       homekitEnabled: false,
+      partyMode: false,
+      partyHideExplicit: false,
     }
   }
   return {
@@ -69,6 +73,8 @@ function draftFrom(preset: Preset | null): Draft {
     crossfade: preset.crossfade,
     shrink: preset.shrink,
     homekitEnabled: preset.homekitEnabled,
+    partyMode: preset.partyMode,
+    partyHideExplicit: preset.partyHideExplicit,
   }
 }
 
@@ -94,6 +100,11 @@ export function PresetEditor({
   const [error, setError] = useState<string | null>(null)
   const mutations = usePresetMutations()
   const homekit = useHomeKit()
+  // Shares its cache with the sign-in gate, which has always fetched it first.
+  const authStatus = useQuery({
+    queryKey: ['auth-status'],
+    queryFn: () => getJson<{ required: boolean }>('/api/auth/status'),
+  })
 
   // Re-seed whenever a different preset is opened.
   useEffect(() => {
@@ -398,6 +409,40 @@ export function PresetEditor({
                   checked={draft.homekitEnabled}
                   onChange={(value) => patch({ homekitEnabled: value })}
                 />
+              )}
+            </section>
+
+            <section className="flex flex-col gap-3 border-t pt-6">
+              <ToggleRow
+                id="party-mode"
+                label="Party Mode"
+                description="While this preset plays, guests can vote on the queue and add songs."
+                checked={draft.partyMode}
+                onChange={(value) => patch({ partyMode: value })}
+              />
+              {/* Hosts get controls guests don't, and the server tells them
+                  apart by sign-in. With no password there is nobody to tell
+                  apart, so every guest is a host — worth knowing beforehand. */}
+              {draft.partyMode && authStatus.data?.required === false && (
+                <p className="flex gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-700 text-xs dark:text-amber-200">
+                  <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                  <span>
+                    No password is set, so every guest also gets the host’s controls: skipping,
+                    removing songs and ending the party. Set <code>SLIPMAT_PASSWORD</code> to keep
+                    those to yourself.
+                  </span>
+                </p>
+              )}
+              {draft.partyMode && <PublicAccessNotice />}
+              {draft.partyMode && (
+                <div className="ml-1 border-l pl-4">
+                  <ToggleRow
+                    id="party-hide-explicit"
+                    label="Hide explicit songs from guest search"
+                    checked={draft.partyHideExplicit}
+                    onChange={(value) => patch({ partyHideExplicit: value })}
+                  />
+                </div>
               )}
             </section>
 

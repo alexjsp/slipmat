@@ -123,7 +123,7 @@ describe('buildTrackMetadata', () => {
     // Doubly escaped on the wire, singly escaped once Sonos decodes the body,
     // literal by the time the DIDL itself is parsed.
     expect(metadata).toContain('Elton John &amp;amp; Kiki Dee')
-    expect(parseDidl(asSonosSeesIt)[0]?.creator).toBe('Elton John &amp; Kiki Dee')
+    expect(parseDidl(asSonosSeesIt)[0]?.creator).toBe('Elton John & Kiki Dee')
   })
 
   it('omits fields it does not have rather than emitting empty ones', () => {

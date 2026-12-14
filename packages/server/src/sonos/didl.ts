@@ -54,6 +54,12 @@ function tagContent(source: string, tag: string): string | null {
   return match?.[1] ?? null
 }
 
+/** Text content with its XML escapes undone, so `Earth, Wind &amp; Fire` reads as written. */
+function decodedTag(source: string, tag: string): string | null {
+  const content = tagContent(source, tag)
+  return content === null ? null : decodeEntities(content)
+}
+
 function attribute(source: string, name: string): string | null {
   const match = new RegExp(`${name}="([^"]*)"`).exec(source)
   return match?.[1] ?? null
@@ -82,9 +88,10 @@ export function parseDidl(encoded: string): DidlEntry[] {
       res: resBlock?.[1] ? decodeEntities(resBlock[1]) : null,
       protocolInfo: resBlock ? attribute(resBlock[0], 'protocolInfo') : null,
       upnpClass: tagContent(body, 'upnp:class'),
-      albumArtUri: tagContent(body, 'upnp:albumArtURI'),
-      creator: tagContent(body, 'dc:creator'),
-      album: tagContent(body, 'upnp:album'),
+      // Escaped like any text: `/getaa?s=1&amp;u=…` must reach the speaker as `&`.
+      albumArtUri: decodedTag(body, 'upnp:albumArtURI'),
+      creator: decodedTag(body, 'dc:creator'),
+      album: decodedTag(body, 'upnp:album'),
       resMD: rawResMD,
     })
     match = pattern.exec(xml)

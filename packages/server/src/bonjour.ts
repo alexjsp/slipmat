@@ -1,3 +1,5 @@
+import { type NetworkInterfaceInfo, networkInterfaces } from 'node:os'
+import { isHomeAddress } from './home-network.js'
 import type { Logger } from './logger.js'
 
 export type BonjourAdvertiser = { stop(): Promise<void> }
@@ -25,6 +27,7 @@ export async function startBonjour({
   logger,
 }: BonjourOptions): Promise<BonjourAdvertiser> {
   const log = logger.child({ component: 'bonjour' })
+  const advertised = homeAddresses(networkInterfaces())
   const ciao = (await import('@homebridge/ciao')).default
   const responder = ciao.getResponder()
   const service = responder.createService({
@@ -32,9 +35,12 @@ export async function startBonjour({
     type: 'slipmat',
     port,
     txt: { version, auth: authRequired ? 'required' : 'none' },
+    // Left to itself it advertises every address, VPN ones included, and a device can end up
+    // with one it can't reach, or one the server doesn't count as home.
+    ...(advertised.length > 0 ? { restrictedAddresses: advertised } : {}),
   })
   await service.advertise()
-  log.info({ port }, 'advertising _slipmat._tcp')
+  log.info({ port, addresses: advertised }, 'advertising _slipmat._tcp')
 
   return {
     async stop() {
@@ -42,4 +48,13 @@ export async function startBonjour({
       await responder.shutdown()
     },
   }
+}
+
+/** The server's own addresses on the home network, to advertise: IPv4, not loopback or link-local. */
+export function homeAddresses(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): string[] {
+  return Object.values(interfaces)
+    .flatMap((addresses) => addresses ?? [])
+    .filter((info) => info.family === 'IPv4' && !info.internal)
+    .map((info) => info.address)
+    .filter((address) => isHomeAddress(address) && !address.startsWith('169.254.'))
 }

@@ -209,6 +209,11 @@ public struct Preset: Codable, Sendable, Hashable, Identifiable {
   public var shrink: PresetShrink?
   /// Server-only; carried so a push doesn't clear it.
   public var homekitEnabled: Bool
+  /// Playing it starts a party: guests vote on the queue and add songs. Only the server runs
+  /// parties, so a preset with this on always starts through the server.
+  public var partyMode: Bool
+  /// Party guests' search leaves out explicit songs.
+  public var partyHideExplicit: Bool
   public var position: Int
   public var createdAt: Date
   public var updatedAt: Date
@@ -218,8 +223,8 @@ public struct Preset: Codable, Sendable, Hashable, Identifiable {
     color: String? = nil, zones: [PresetZone], sources: [PresetSource] = [],
     rules: [PresetRule] = [], shuffle: Bool = true, repeatAll: Bool = true, dedupe: Bool = true,
     pauseOthers: Bool = false, crossfade: Bool = false, shrink: PresetShrink? = nil,
-    homekitEnabled: Bool = false, position: Int = 0, createdAt: Date = .now,
-    updatedAt: Date = .now
+    homekitEnabled: Bool = false, partyMode: Bool = false, partyHideExplicit: Bool = false,
+    position: Int = 0, createdAt: Date = .now, updatedAt: Date = .now
   ) {
     self.id = id
     self.name = name
@@ -235,6 +240,8 @@ public struct Preset: Codable, Sendable, Hashable, Identifiable {
     self.crossfade = crossfade
     self.shrink = shrink
     self.homekitEnabled = homekitEnabled
+    self.partyMode = partyMode
+    self.partyHideExplicit = partyHideExplicit
     self.position = position
     self.createdAt = createdAt
     self.updatedAt = updatedAt
@@ -242,7 +249,8 @@ public struct Preset: Codable, Sendable, Hashable, Identifiable {
 
   enum CodingKeys: String, CodingKey {
     case id, name, icon, color, zones, sources, rules, shuffle, repeatAll, dedupe, pauseOthers,
-      crossfade, shrink, homekitEnabled, position, createdAt, updatedAt
+      crossfade, shrink, homekitEnabled, partyMode, partyHideExplicit, position, createdAt,
+      updatedAt
   }
   public init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -260,6 +268,8 @@ public struct Preset: Codable, Sendable, Hashable, Identifiable {
     crossfade = try c.decodeIfPresent(Bool.self, forKey: .crossfade) ?? false
     shrink = try c.decodeIfPresent(PresetShrink.self, forKey: .shrink)
     homekitEnabled = try c.decodeIfPresent(Bool.self, forKey: .homekitEnabled) ?? false
+    partyMode = try c.decodeIfPresent(Bool.self, forKey: .partyMode) ?? false
+    partyHideExplicit = try c.decodeIfPresent(Bool.self, forKey: .partyHideExplicit) ?? false
     position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
     createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? .now
     updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .now
@@ -268,8 +278,9 @@ public struct Preset: Codable, Sendable, Hashable, Identifiable {
   /// The zone that holds the queue: the explicit coordinator, else the first.
   public var coordinatorZone: PresetZone? { zones.first(where: \.isCoordinator) ?? zones.first }
 
-  /// Wind-down runs on a timer, which only a server can keep.
-  public var requiresServer: Bool { shrink != nil }
+  /// Wind-down runs on a timer, which only a server can keep, and a party only begins when the
+  /// server itself starts the preset.
+  public var requiresServer: Bool { shrink != nil || partyMode }
 }
 
 public enum BlockField: String, Codable, Sendable, CaseIterable { case any, title, artist, album }

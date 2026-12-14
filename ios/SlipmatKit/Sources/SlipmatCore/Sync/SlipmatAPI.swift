@@ -89,7 +89,7 @@ struct PresetPushBody: Encodable {
 
   enum CodingKeys: String, CodingKey {
     case name, icon, color, zones, sources, rules, shuffle, repeatAll, dedupe, pauseOthers,
-      crossfade, shrink, homekitEnabled, position, updatedAt
+      crossfade, shrink, homekitEnabled, partyMode, partyHideExplicit, position, updatedAt
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -108,6 +108,9 @@ struct PresetPushBody: Encodable {
     try c.encode(preset.crossfade, forKey: .crossfade)
     try c.encode(preset.shrink, forKey: .shrink)
     try c.encode(preset.homekitEnabled, forKey: .homekitEnabled)
+    // The server only changes these when a push includes them, so always send them.
+    try c.encode(preset.partyMode, forKey: .partyMode)
+    try c.encode(preset.partyHideExplicit, forKey: .partyHideExplicit)
     try c.encode(preset.position, forKey: .position)
     try c.encode(preset.updatedAt, forKey: .updatedAt)
   }
@@ -125,6 +128,10 @@ struct SlipmatAPI: Sendable {
   var baseURL: URL
   var token: String?
   var transport: any HTTPTransport
+  /// Party requests identify the device with this (`x-slipmat-device`), paired or not.
+  var deviceID: String? = nil
+  /// The party's invite token (`x-slipmat-invite`), which the guest port needs on party requests.
+  var inviteToken: String? = nil
 
   func health() async throws -> HealthResponse { try await get("/api/health") }
   func authStatus() async throws -> AuthStatusResponse { try await get("/api/auth/status") }
@@ -181,14 +188,17 @@ struct SlipmatAPI: Sendable {
 
   // MARK: Plumbing
 
-  private struct Empty: Decodable {}
+  static let deviceHeader = "x-slipmat-device"
+  static let inviteHeader = "x-slipmat-invite"
 
-  private func escape(_ segment: String) -> String {
+  struct Empty: Decodable {}
+
+  func escape(_ segment: String) -> String {
     segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"]))
       ?? segment
   }
 
-  private func url(_ path: String) -> URL {
+  func url(_ path: String) -> URL {
     baseURL.appending(path: String(path.dropFirst()))
   }
 
@@ -196,7 +206,7 @@ struct SlipmatAPI: Sendable {
     try await send("GET", path)
   }
 
-  private func send<T: Decodable>(
+  func send<T: Decodable>(
     _ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil
   ) async throws -> T {
     guard let value: T = try await send(method, path, query: query, body: body, allowEmpty: false)
@@ -215,6 +225,8 @@ struct SlipmatAPI: Sendable {
     request.timeoutInterval = 20
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    if let deviceID { request.setValue(deviceID, forHTTPHeaderField: Self.deviceHeader) }
+    if let inviteToken { request.setValue(inviteToken, forHTTPHeaderField: Self.inviteHeader) }
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONEncoder.slipmat.encode(body)

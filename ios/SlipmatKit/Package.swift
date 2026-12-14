@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "SlipmatKit",
-  platforms: [.iOS(.v26), .macOS(.v26)],
+  platforms: [.iOS(.v26), .macOS(.v26), .tvOS(.v26)],
   products: [
     .library(name: "SonosKit", targets: ["SonosKit"]),
     .library(name: "SlipmatCore", targets: ["SlipmatCore"]),
